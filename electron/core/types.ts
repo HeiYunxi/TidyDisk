@@ -294,3 +294,43 @@ export interface QuickDirectory {
   path: string;
   exists: boolean;
 }
+
+export type SearchCategoryFilter = 'all' | 'folder' | FileCategory;
+
+export type SearchSortBy = 'relevance' | 'size' | 'modified';
+
+export interface FileSearchQuery {
+  rootPath: string;
+  keyword: string;
+  category?: SearchCategoryFilter;
+  minSizeBytes?: number;
+  modifiedWithinDays?: number;
+  includeHidden?: boolean;
+  includeNodeModules?: boolean;
+  sortBy?: SearchSortBy;
+  maxResults?: number;
+  useSpotlight?: boolean;
+}
+
+export interface FileSearchItem {
+  name: string;
+  path: string;
+  parentDir: string;
+  size: number;
+  isDirectory: boolean;
+  extension: string;
+  category: FileCategory;
+  modifiedAt: number;
+  score: number;
+}
+
+export interface FileSearchResult {
+  rootPath: string;
+  keyword: string;
+  engine: 'spotlight' | 'traversal';
+  items: FileSearchItem[];
+  totalMatched: number;
+  scannedCount: number;
+  truncated: boolean;
+  durationMs: number;
+}

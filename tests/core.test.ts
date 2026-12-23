@@ -10,6 +10,7 @@ import {
   scanSingleRule,
 } from '../electron/core/cleanerService';
 import { analyzeDirectory } from '../electron/core/analyzerService';
+import { searchFiles } from '../electron/core/searchService';
 import { scanDuplicatesAndEmptyFolders } from '../electron/core/duplicateService';
 import {
   applyOrganizePlan,
@@ -273,5 +274,57 @@ describe('directory watcher auto-organize service', () => {
       const stopped = watcher.stop();
       expect(stopped.running).toBe(false);
     }
+  });
+});
+
+describe('fast file search service', () => {
+  it('supports multi-keyword, wildcard, category, size, and node_modules filters', async () => {
+    const docsDir = path.join(tempRoot, '工作文档');
+    const nmDir = path.join(tempRoot, 'node_modules', 'demo');
+    await fs.promises.mkdir(docsDir, { recursive: true });
+    await fs.promises.mkdir(nmDir, { recursive: true });
+
+    await fs.promises.writeFile(path.join(docsDir, '2026-项目合同-终稿.pdf'), Buffer.alloc(4096, 'P'));
+    await fs.promises.writeFile(path.join(docsDir, '2026-会议纪要.docx'), Buffer.alloc(512, 'D'));
+    await fs.promises.writeFile(path.join(docsDir, '封面海报.png'), Buffer.alloc(8192, 'I'));
+    await fs.promises.writeFile(path.join(nmDir, '2026-internal.pdf'), Buffer.alloc(2048, 'N'));
+
+    // Multi-token search (skipping node_modules by default)
+    const multiRes = await searchFiles({
+      rootPath: tempRoot,
+      keyword: '2026 合同',
+      useSpotlight: false,
+    });
+    expect(multiRes.items.length).toBe(1);
+    expect(multiRes.items[0].name).toBe('2026-项目合同-终稿.pdf');
+
+    // Wildcard + size filter
+    const wildcardRes = await searchFiles({
+      rootPath: tempRoot,
+      keyword: '*.pdf',
+      minSizeBytes: 3000,
+      useSpotlight: false,
+    });
+    expect(wildcardRes.items.length).toBe(1);
+    expect(wildcardRes.items[0].name).toBe('2026-项目合同-终稿.pdf');
+
+    // Category filter (images)
+    const imgRes = await searchFiles({
+      rootPath: tempRoot,
+      keyword: '',
+      category: 'images',
+      useSpotlight: false,
+    });
+    expect(imgRes.items.length).toBe(1);
+    expect(imgRes.items[0].name).toBe('封面海报.png');
+
+    // Include node_modules when explicitly enabled
+    const withNmRes = await searchFiles({
+      rootPath: tempRoot,
+      keyword: '2026 *.pdf',
+      includeNodeModules: true,
+      useSpotlight: false,
+    });
+    expect(withNmRes.items.length).toBe(2);
   });
 });

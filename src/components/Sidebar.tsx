@@ -4,6 +4,7 @@ import {
   Copy,
   FolderKanban,
   HardDrive,
+  Search,
   Settings,
   Sparkles,
   Trash2,
@@ -13,6 +14,7 @@ import { formatBytes } from '../utils/format';
 
 export type NavTab =
   | 'dashboard'
+  | 'search'
   | 'cleaner'
   | 'analyzer'
   | 'duplicates'
@@ -26,8 +28,9 @@ interface SidebarProps {
   isMac: boolean;
 }
 
-const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: React.ReactNode }> = [
+const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: React.ReactNode; shortcut?: string }> = [
   { id: 'dashboard', label: '系统概览', icon: <Activity size={17} /> },
+  { id: 'search', label: '快速查找', icon: <Search size={17} />, shortcut: '⌘K' },
   { id: 'cleaner', label: '智能清理', icon: <Trash2 size={17} /> },
   { id: 'analyzer', label: '空间分析', icon: <HardDrive size={17} /> },
   { id: 'duplicates', label: '重复与空目录', icon: <Copy size={17} /> },
@@ -67,7 +70,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={() => onSelectTab(item.id)}
           >
             {item.icon}
-            <span>{item.label}</span>
+            <span style={{ flex: 1 }}>{item.label}</span>
+            {item.shortcut && (
+              <span
+                className="mono"
+                style={{
+                  fontSize: 10.5,
+                  opacity: 0.65,
+                  padding: '1px 5px',
+                  borderRadius: 5,
+                  background: 'var(--bg-subtle)',
+                }}
+              >
+                {isMac ? item.shortcut : 'Ctrl+K'}
+              </span>
+            )}
           </button>
         ))}
       </nav>

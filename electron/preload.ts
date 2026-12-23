@@ -7,6 +7,8 @@ import type {
   DeleteMode,
   DevJunkProjectItem,
   DuplicateScanResult,
+  FileSearchQuery,
+  FileSearchResult,
   OrganizeApplyResult,
   OrganizeHistoryBatch,
   OrganizePlan,
@@ -26,6 +28,7 @@ export interface TidyApi {
   scanDevJunk: (rootDir: string) => Promise<DevJunkProjectItem[]>;
   executeCleanup: (paths: string[], mode: DeleteMode) => Promise<CleanExecutionResult>;
   analyzeDirectory: (rootPath: string) => Promise<AnalysisResult>;
+  searchFiles: (query: FileSearchQuery) => Promise<FileSearchResult>;
   scanDuplicates: (
     rootPath: string,
     options?: { minSizeBytes?: number; ignoreHidden?: boolean }
@@ -62,6 +65,7 @@ const tidyApi: TidyApi = {
   scanDevJunk: (rootDir) => ipcRenderer.invoke('cleaner:scanDevJunk', rootDir),
   executeCleanup: (paths, mode) => ipcRenderer.invoke('cleaner:execute', paths, mode),
   analyzeDirectory: (rootPath) => ipcRenderer.invoke('analyzer:scan', rootPath),
+  searchFiles: (query) => ipcRenderer.invoke('search:files', query),
   scanDuplicates: (rootPath, options) =>
     ipcRenderer.invoke('duplicates:scan', rootPath, options),
   createOrganizePlan: (config) => ipcRenderer.invoke('organizer:plan', config),
