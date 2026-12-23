@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ChevronRight,
+  Eye,
   File,
   Folder,
   FolderOpen,
@@ -22,6 +23,7 @@ import {
   formatDurationMs,
 } from '../utils/format';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
+import { FilePreviewModal } from './FilePreviewModal';
 
 interface AnalyzerViewProps {
   initialPath?: string;
@@ -44,6 +46,18 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
 
   const [pendingDelete, setPendingDelete] = useState<FileNode[]>([]);
   const [deleting, setDeleting] = useState(false);
+  const [previewState, setPreviewState] = useState<{ paths: string[]; index: number }>({
+    paths: [],
+    index: -1,
+  });
+
+  const openPreview = (list: FileNode[], target: FileNode) => {
+    const filePaths = list.filter((n) => !n.isDirectory).map((n) => n.path);
+    const idx = filePaths.indexOf(target.path);
+    if (idx >= 0) {
+      setPreviewState({ paths: filePaths, index: idx });
+    }
+  };
 
   const runAnalysis = async (dirPath: string) => {
     if (!dirPath) return;
@@ -276,7 +290,7 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
                     <th style={{ width: 230 }}>占比可视化</th>
                     <th style={{ width: 100, textAlign: 'right' }}>大小</th>
                     <th style={{ width: 90, textAlign: 'right' }}>项目数</th>
-                    <th style={{ width: 88, textAlign: 'right' }}>操作</th>
+                    <th style={{ width: 118, textAlign: 'right' }}>操作</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -290,10 +304,14 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
                         <td style={{ maxWidth: 340 }}>
                           <div
                             className="row"
-                            style={{
-                              cursor: child.isDirectory ? 'pointer' : 'default',
+                            style={{ cursor: 'pointer' }}
+                            onClick={() => {
+                              if (child.isDirectory) {
+                                handleDrillInto(child);
+                              } else {
+                                openPreview(currentNode.children || [], child);
+                              }
                             }}
-                            onClick={() => child.isDirectory && handleDrillInto(child)}
                           >
                             {child.isDirectory ? (
                               <Folder size={16} color="#3b82f6" style={{ flexShrink: 0 }} />
@@ -306,7 +324,7 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
                                 fontWeight: child.isDirectory ? 600 : 400,
                                 color: child.isDirectory ? 'var(--accent)' : 'var(--text-primary)',
                               }}
-                              title={child.path}
+                              title={child.isDirectory ? child.path : `点击预览：${child.path}`}
                             >
                               {child.name}
                             </span>
@@ -341,6 +359,15 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
                         </td>
                         <td style={{ textAlign: 'right' }}>
                           <div className="row" style={{ justifyContent: 'flex-end', gap: 4 }}>
+                            {!child.isDirectory && (
+                              <button
+                                className="btn btn-ghost btn-icon"
+                                title="快速预览"
+                                onClick={() => openPreview(currentNode.children || [], child)}
+                              >
+                                <Eye size={14} color="var(--accent)" />
+                              </button>
+                            )}
                             <button
                               className="btn btn-ghost btn-icon"
                               title="在文件夹中显示"
@@ -381,13 +408,16 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
                     <th>文件名称与路径</th>
                     <th style={{ width: 150 }}>修改时间</th>
                     <th style={{ width: 110, textAlign: 'right' }}>体积</th>
-                    <th style={{ width: 88, textAlign: 'right' }}>操作</th>
+                    <th style={{ width: 118, textAlign: 'right' }}>操作</th>
                   </tr>
                 </thead>
                 <tbody>
                   {result.topLargeFiles.map((file) => (
                     <tr key={file.path}>
-                      <td style={{ maxWidth: 440 }}>
+                      <td
+                        style={{ maxWidth: 440, cursor: 'pointer' }}
+                        onClick={() => openPreview(result.topLargeFiles, file)}
+                      >
                         <div className="truncate" style={{ fontWeight: 600 }}>
                           {file.name}
                         </div>
@@ -401,6 +431,13 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
                       </td>
                       <td style={{ textAlign: 'right' }}>
                         <div className="row" style={{ justifyContent: 'flex-end', gap: 4 }}>
+                          <button
+                            className="btn btn-ghost btn-icon"
+                            title="快速预览"
+                            onClick={() => openPreview(result.topLargeFiles, file)}
+                          >
+                            <Eye size={14} color="var(--accent)" />
+                          </button>
                           <button
                             className="btn btn-ghost btn-icon"
                             title="在文件夹中显示"
@@ -425,6 +462,28 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
           )}
         </>
       )}
+
+      <FilePreviewModal
+        paths={previewState.paths}
+        currentIndex={previewState.index}
+        deleteMode={deleteMode}
+        onChangeIndex={(idx) => setPreviewState((prev) => ({ ...prev, index: idx }))}
+        onClose={() => setPreviewState({ paths: [], index: -1 })}
+        onRequestDelete={(filePath, size) =>
+          setPendingDelete([
+            {
+              name: filePath.split(/[\\/]/).pop() || filePath,
+              path: filePath,
+              size,
+              isDirectory: false,
+              extension: '',
+              category: 'other',
+              modifiedAt: Date.now(),
+              itemCount: 1,
+            },
+          ])
+        }
+      />
 
       <ConfirmDeleteModal
         open={pendingDelete.length > 0}

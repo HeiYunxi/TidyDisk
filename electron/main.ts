@@ -5,17 +5,21 @@ import {
   ipcMain,
   Menu,
   nativeImage,
+  net,
+  protocol,
   screen,
   shell,
   Tray,
 } from 'electron';
 import path from 'path';
+import { pathToFileURL } from 'url';
 import zlib from 'zlib';
 import { getQuickDirectories } from './core/platform';
 import { getSystemSnapshot } from './core/systemMonitor';
 import { executeCleanup, scanCleanableFiles, scanDevJunkInDirectory } from './core/cleanerService';
 import { analyzeDirectory } from './core/analyzerService';
 import { searchFiles } from './core/searchService';
+import { getFilePreview } from './core/previewService';
 import { scanDuplicatesAndEmptyFolders } from './core/duplicateService';
 import {
   applyOrganizePlan,
@@ -50,6 +54,19 @@ let watcherService: DirectoryWatcherService;
 
 const PET_WIDTH = 210;
 const PET_HEIGHT = 204;
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'tidydisk-media',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      stream: true,
+      bypassCSP: false,
+    },
+  },
+]);
 
 function formatBytesCompact(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 B';
@@ -499,6 +516,7 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('analyzer:scan', (_e, rootPath: string) => analyzeDirectory(rootPath));
   ipcMain.handle('search:files', (_e, query: FileSearchQuery) => searchFiles(query));
+  ipcMain.handle('preview:get', (_e, targetPath: string) => getFilePreview(targetPath));
 
   ipcMain.handle(
     'duplicates:scan',
@@ -704,6 +722,21 @@ app.whenReady().then(async () => {
   if (currentSettings.watchConfig?.enabled && currentSettings.watchConfig.targetDir) {
     watcherService.start(currentSettings.watchConfig);
   }
+
+  protocol.handle('tidydisk-media', (request) => {
+    try {
+      const parsed = new URL(request.url);
+      const rawPath = parsed.searchParams.get('path');
+      if (!rawPath) {
+        return new Response('Missing path', { status: 400 });
+      }
+      const fileUrl = pathToFileURL(path.resolve(rawPath)).toString();
+      const rangeHeader = request.headers.get('range');
+      return net.fetch(fileUrl, rangeHeader ? { headers: { Range: rangeHeader } } : undefined);
+    } catch {
+      return new Response('Invalid media path', { status: 400 });
+    }
+  });
 
   registerIpcHandlers();
   createWindow();

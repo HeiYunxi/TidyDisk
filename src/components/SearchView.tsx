@@ -3,6 +3,7 @@ import {
   Check,
   Copy,
   ExternalLink,
+  Eye,
   File,
   Folder,
   FolderOpen,
@@ -28,6 +29,7 @@ import {
   formatDurationMs,
 } from '../utils/format';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
+import { FilePreviewModal } from './FilePreviewModal';
 
 interface SearchViewProps {
   quickDirs: QuickDirectory[];
@@ -72,6 +74,16 @@ export const SearchView: React.FC<SearchViewProps> = ({
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<FileSearchItem | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [previewIndex, setPreviewIndex] = useState(-1);
+
+  const previewablePaths = (result?.items || [])
+    .filter((i) => !i.isDirectory)
+    .map((i) => i.path);
+
+  const openSearchPreview = (targetPath: string) => {
+    const idx = previewablePaths.indexOf(targetPath);
+    if (idx >= 0) setPreviewIndex(idx);
+  };
 
   const inputRef = useRef<HTMLInputElement>(null);
   const reqSeqRef = useRef(0);
@@ -425,7 +437,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                     <th>文件 / 目录名称与位置</th>
                     <th style={{ width: 100, textAlign: 'right' }}>大小</th>
                     <th style={{ width: 145 }}>修改时间</th>
-                    <th style={{ width: 148, textAlign: 'right' }}>快捷操作</th>
+                    <th style={{ width: 178, textAlign: 'right' }}>快捷操作</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -446,8 +458,14 @@ export const SearchView: React.FC<SearchViewProps> = ({
                             <div
                               className="truncate"
                               style={{ fontWeight: 600, cursor: 'pointer' }}
-                              title={item.path}
-                              onClick={() => void window.tidyApi.openPath(item.path)}
+                              title={item.isDirectory ? item.path : `点击预览：${item.path}`}
+                              onClick={() => {
+                                if (item.isDirectory) {
+                                  void window.tidyApi.openPath(item.path);
+                                } else {
+                                  openSearchPreview(item.path);
+                                }
+                              }}
                             >
                               {highlightName(item.name)}
                             </div>
@@ -467,6 +485,15 @@ export const SearchView: React.FC<SearchViewProps> = ({
                       </td>
                       <td style={{ textAlign: 'right' }}>
                         <div className="row" style={{ justifyContent: 'flex-end', gap: 2 }}>
+                          {!item.isDirectory && (
+                            <button
+                              className="btn btn-ghost btn-icon"
+                              title="快速预览"
+                              onClick={() => openSearchPreview(item.path)}
+                            >
+                              <Eye size={14} color="var(--accent)" />
+                            </button>
+                          )}
                           <button
                             className="btn btn-ghost btn-icon"
                             title="直接打开"
@@ -509,6 +536,31 @@ export const SearchView: React.FC<SearchViewProps> = ({
           )}
         </div>
       )}
+
+      <FilePreviewModal
+        paths={previewablePaths}
+        currentIndex={previewIndex}
+        deleteMode={deleteMode}
+        onChangeIndex={setPreviewIndex}
+        onClose={() => setPreviewIndex(-1)}
+        onRequestDelete={(filePath, size) => {
+          const found = result?.items.find((i) => i.path === filePath);
+          if (found) setPendingDelete(found);
+          else {
+            setPendingDelete({
+              name: filePath.split(/[\\/]/).pop() || filePath,
+              path: filePath,
+              parentDir: '',
+              size,
+              isDirectory: false,
+              extension: '',
+              category: 'other',
+              modifiedAt: Date.now(),
+              score: 0,
+            });
+          }
+        }}
+      />
 
       <ConfirmDeleteModal
         open={Boolean(pendingDelete)}
