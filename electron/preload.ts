@@ -43,6 +43,8 @@ export interface TidyApi {
   openMainWindow: (tab?: string) => Promise<void>;
   toggleDesktopPet: (visible?: boolean) => Promise<boolean>;
   showPetContextMenu: () => Promise<void>;
+  getPetPosition: () => Promise<{ x: number; y: number } | null>;
+  setPetPosition: (x: number, y: number) => Promise<void>;
   onNavigate: (callback: (tab: string) => void) => () => void;
   onSettingsChanged: (callback: (settings: AppSettings) => void) => () => void;
 }
@@ -70,6 +72,8 @@ const tidyApi: TidyApi = {
   openMainWindow: (tab) => ipcRenderer.invoke('pet:openMain', tab),
   toggleDesktopPet: (visible) => ipcRenderer.invoke('pet:toggle', visible),
   showPetContextMenu: () => ipcRenderer.invoke('pet:contextMenu'),
+  getPetPosition: () => ipcRenderer.invoke('pet:getPosition'),
+  setPetPosition: (x, y) => ipcRenderer.invoke('pet:setPosition', x, y),
   onNavigate: (callback) => {
     const handler = (_event: Electron.IpcRendererEvent, tab: string) => callback(tab);
     ipcRenderer.on('app:navigate', handler);

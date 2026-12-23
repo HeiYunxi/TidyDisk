@@ -707,7 +707,6 @@ html.pet-mode #root {
   align-items: center;
   justify-content: flex-end;
   padding: 6px 8px 10px;
-  -webkit-app-region: drag;
   background: transparent;
 }
 
