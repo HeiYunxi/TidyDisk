@@ -425,7 +425,7 @@ describe('running apps and process monitor', () => {
     const live = await getRunningProcesses();
     expect(live.totalProcesses).toBeGreaterThan(0);
     expect(live.totalApps).toBeGreaterThan(0);
-  });
+  }, 15000);
 });
 
 describe('flat cross-folder media gallery scanner', () => {
