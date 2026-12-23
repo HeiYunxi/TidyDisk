@@ -8,6 +8,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showDesktopPet: true,
   petSkin: 'cat',
   petLocked: false,
+  autoLaunch: false,
   deleteMode: 'trash',
   theme: 'light',
   aiConfig: {
@@ -16,6 +17,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
     apiKey: '',
     model: 'gpt-4o-mini',
     customPrompt: '',
+  },
+  watchConfig: {
+    enabled: false,
+    targetDir: '',
+    strategy: 'by-type',
+    dateFormat: 'YYYY-MM',
+    debounceSeconds: 5,
   },
 };
 
@@ -37,9 +45,17 @@ export class SettingsStore {
           ...DEFAULT_SETTINGS.aiConfig,
           ...(parsed.aiConfig || {}),
         },
+        watchConfig: {
+          ...DEFAULT_SETTINGS.watchConfig,
+          ...(parsed.watchConfig || {}),
+        },
       };
     } catch {
-      return { ...DEFAULT_SETTINGS, aiConfig: { ...DEFAULT_SETTINGS.aiConfig } };
+      return {
+        ...DEFAULT_SETTINGS,
+        aiConfig: { ...DEFAULT_SETTINGS.aiConfig },
+        watchConfig: { ...DEFAULT_SETTINGS.watchConfig },
+      };
     }
   }
 

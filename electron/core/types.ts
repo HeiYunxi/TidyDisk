@@ -256,6 +256,22 @@ export interface OrganizeUndoResult {
   failed: Array<{ from: string; to: string; error: string }>;
 }
 
+export interface WatchOrganizeConfig {
+  enabled: boolean;
+  targetDir: string;
+  strategy: 'by-type' | 'by-date' | 'by-type-date';
+  dateFormat: 'YYYY' | 'YYYY-MM';
+  debounceSeconds: number;
+}
+
+export interface WatchStatus {
+  running: boolean;
+  targetDir: string;
+  totalAutoMoved: number;
+  lastRunAt: number | null;
+  lastError: string | null;
+}
+
 export type PetSkin = 'cat' | 'orb' | 'pill';
 
 export interface AppSettings {
@@ -265,9 +281,11 @@ export interface AppSettings {
   petSkin: PetSkin;
   petLocked: boolean;
   petPosition?: { x: number; y: number };
+  autoLaunch: boolean;
   deleteMode: DeleteMode;
   theme: 'light' | 'dark' | 'system';
   aiConfig: AIProviderConfig;
+  watchConfig: WatchOrganizeConfig;
 }
 
 export interface QuickDirectory {

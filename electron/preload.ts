@@ -14,6 +14,8 @@ import type {
   OrganizeUndoResult,
   QuickDirectory,
   SystemSnapshot,
+  WatchOrganizeConfig,
+  WatchStatus,
 } from './core/types';
 
 export interface TidyApi {
@@ -35,6 +37,8 @@ export interface TidyApi {
   ) => Promise<OrganizeApplyResult>;
   getOrganizeHistory: () => Promise<OrganizeHistoryBatch[]>;
   undoOrganizeBatch: (batchId: string) => Promise<OrganizeUndoResult>;
+  getWatcherStatus: () => Promise<WatchStatus>;
+  updateWatcherConfig: (config: WatchOrganizeConfig) => Promise<WatchStatus>;
   getSettings: () => Promise<AppSettings>;
   saveSettings: (settings: AppSettings) => Promise<AppSettings>;
   selectFolder: (defaultPath?: string) => Promise<string | null>;
@@ -47,6 +51,7 @@ export interface TidyApi {
   setPetPosition: (x: number, y: number) => Promise<void>;
   onNavigate: (callback: (tab: string) => void) => () => void;
   onSettingsChanged: (callback: (settings: AppSettings) => void) => () => void;
+  onWatcherStatus: (callback: (status: WatchStatus) => void) => () => void;
 }
 
 const tidyApi: TidyApi = {
@@ -64,6 +69,8 @@ const tidyApi: TidyApi = {
     ipcRenderer.invoke('organizer:apply', plan, selectedIds),
   getOrganizeHistory: () => ipcRenderer.invoke('organizer:history'),
   undoOrganizeBatch: (batchId) => ipcRenderer.invoke('organizer:undo', batchId),
+  getWatcherStatus: () => ipcRenderer.invoke('watcher:status'),
+  updateWatcherConfig: (config) => ipcRenderer.invoke('watcher:update', config),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: (settings) => ipcRenderer.invoke('settings:save', settings),
   selectFolder: (defaultPath) => ipcRenderer.invoke('dialog:selectFolder', defaultPath),
@@ -83,6 +90,11 @@ const tidyApi: TidyApi = {
     const handler = (_event: Electron.IpcRendererEvent, next: AppSettings) => callback(next);
     ipcRenderer.on('settings:updated', handler);
     return () => ipcRenderer.removeListener('settings:updated', handler);
+  },
+  onWatcherStatus: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, status: WatchStatus) => callback(status);
+    ipcRenderer.on('watcher:status', handler);
+    return () => ipcRenderer.removeListener('watcher:status', handler);
   },
 };
 

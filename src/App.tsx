@@ -29,6 +29,7 @@ const FALLBACK_SETTINGS: AppSettings = {
   showDesktopPet: true,
   petSkin: 'cat',
   petLocked: false,
+  autoLaunch: false,
   deleteMode: 'trash',
   theme: 'light',
   aiConfig: {
@@ -37,6 +38,13 @@ const FALLBACK_SETTINGS: AppSettings = {
     apiKey: '',
     model: 'gpt-4o-mini',
     customPrompt: '',
+  },
+  watchConfig: {
+    enabled: false,
+    targetDir: '',
+    strategy: 'by-type',
+    dateFormat: 'YYYY-MM',
+    debounceSeconds: 5,
   },
 };
 
@@ -208,6 +216,7 @@ export function App() {
             <OrganizerView
               quickDirs={quickDirs}
               aiConfig={settings.aiConfig}
+              watchConfig={settings.watchConfig}
               onOpenSettings={() => setActiveTab('settings')}
             />
           )}

@@ -17,6 +17,7 @@ import {
   OrganizeHistoryStore,
   undoOrganizeBatch,
 } from '../electron/core/organizerService';
+import { DirectoryWatcherService } from '../electron/core/watcherService';
 
 let tempRoot: string;
 
@@ -221,5 +222,56 @@ describe('smart organizer with dry-run & one-click undo', () => {
     // Newly created empty folder `重要文档` should be cleaned up; pre-existing `图片` stays!
     expect(fs.existsSync(path.join(messyDir, '重要文档'))).toBe(false);
     expect(fs.existsSync(path.join(messyDir, '图片', 'pic.jpg'))).toBe(true);
+  });
+});
+
+describe('directory watcher auto-organize service', () => {
+  it('debounces file changes, auto-moves completed files, skips active downloads, and records undo history', async () => {
+    const watchDir = path.join(tempRoot, 'watched');
+    const historyDir = path.join(tempRoot, 'watch-history');
+    await fs.promises.mkdir(watchDir, { recursive: true });
+
+    const store = new OrganizeHistoryStore(historyDir);
+    let callbackMoved = 0;
+    const watcher = new DirectoryWatcherService(store, {
+      onAutoOrganized: (_status, movedCount) => {
+        callbackMoved += movedCount;
+      },
+    });
+
+    try {
+      const started = watcher.start({
+        enabled: true,
+        targetDir: watchDir,
+        strategy: 'by-type',
+        dateFormat: 'YYYY-MM',
+        debounceSeconds: 0.15,
+      });
+      expect(started.running).toBe(true);
+
+      await fs.promises.writeFile(path.join(watchDir, 'report.pdf'), 'pdf-content');
+      await fs.promises.writeFile(path.join(watchDir, 'pending.crdownload'), 'partial');
+
+      await new Promise((resolve) => setTimeout(resolve, 450));
+
+      expect(fs.existsSync(path.join(watchDir, '文档', 'report.pdf'))).toBe(true);
+      expect(fs.existsSync(path.join(watchDir, 'report.pdf'))).toBe(false);
+      expect(fs.existsSync(path.join(watchDir, 'pending.crdownload'))).toBe(true);
+
+      const status = watcher.getStatus();
+      expect(status.running).toBe(true);
+      expect(status.totalAutoMoved).toBe(1);
+      expect(status.lastRunAt).not.toBeNull();
+      expect(status.lastError).toBeNull();
+      expect(callbackMoved).toBe(1);
+
+      const batches = await store.load();
+      expect(batches.length).toBe(1);
+      expect(batches[0].moves.length).toBe(1);
+      expect(batches[0].moves[0].to).toBe(path.join(watchDir, '文档', 'report.pdf'));
+    } finally {
+      const stopped = watcher.stop();
+      expect(stopped.running).toBe(false);
+    }
   });
 });
