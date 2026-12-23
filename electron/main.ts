@@ -11,6 +11,7 @@ import {
   shell,
   Tray,
 } from 'electron';
+import fs from 'fs';
 import path from 'path';
 import { pathToFileURL } from 'url';
 import zlib from 'zlib';
@@ -40,12 +41,15 @@ import {
 import { DEFAULT_SETTINGS, SettingsStore } from './core/settingsStore';
 import { DirectoryWatcherService } from './core/watcherService';
 import {
+  AIConnectionTestResult,
+  AIProviderConfig,
   AppSettings,
   DeleteMode,
   FileSearchQuery,
   MediaScanQuery,
   OrganizePlan,
   OrganizeRuleConfig,
+  PetSkin,
   SystemSnapshot,
   WatchOrganizeConfig,
   WatchStatus,
@@ -68,8 +72,56 @@ let cleanupHistoryStore: CleanupHistoryStore;
 let settingsStore: SettingsStore;
 let watcherService: DirectoryWatcherService;
 
-const PET_WIDTH = 210;
-const PET_HEIGHT = 204;
+const PET_SNAP_THRESHOLD = 24;
+const PET_EDGE_MARGIN = 6;
+
+function getPetWindowSize(skin: PetSkin): { width: number; height: number } {
+  if (skin === 'pill') {
+    return { width: 224, height: 86 };
+  }
+  return { width: 210, height: 204 };
+}
+
+function clampPetPositionToWorkArea(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  snap: boolean
+): { x: number; y: number } {
+  const display =
+    screen.getDisplayMatching({
+      x: Math.round(x),
+      y: Math.round(y),
+      width,
+      height,
+    }) || screen.getPrimaryDisplay();
+  const area = display.workArea;
+
+  const minX = area.x + PET_EDGE_MARGIN;
+  const maxX = Math.max(minX, area.x + area.width - width - PET_EDGE_MARGIN);
+  const minY = area.y + PET_EDGE_MARGIN;
+  const maxY = Math.max(minY, area.y + area.height - height - PET_EDGE_MARGIN);
+
+  let nextX = Math.min(maxX, Math.max(minX, x));
+  let nextY = Math.min(maxY, Math.max(minY, y));
+
+  if (snap) {
+    if (nextX - area.x <= PET_SNAP_THRESHOLD) {
+      nextX = minX;
+    } else if (area.x + area.width - (nextX + width) <= PET_SNAP_THRESHOLD) {
+      nextX = maxX;
+    }
+
+    if (nextY - area.y <= PET_SNAP_THRESHOLD) {
+      nextY = minY;
+    } else if (area.y + area.height - (nextY + height) <= PET_SNAP_THRESHOLD) {
+      nextY = maxY;
+    }
+  }
+
+  return { x: Math.round(nextX), y: Math.round(nextY) };
+}
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -227,7 +279,8 @@ function showAndFocusWindow(navigateTab?: string): void {
   }
 }
 
-function getValidPetPosition(): { x: number; y: number } {
+function getValidPetPosition(skin: PetSkin = currentSettings.petSkin): { x: number; y: number } {
+  const { width, height } = getPetWindowSize(skin);
   const display = screen.getPrimaryDisplay();
   const area = display.workArea;
   const saved = currentSettings.petPosition;
@@ -244,14 +297,36 @@ function getValidPetPosition(): { x: number; y: number } {
         saved.y <= b.y + b.height - 60
       );
     });
-    if (visible) return saved;
+    if (visible) {
+      return clampPetPositionToWorkArea(saved.x, saved.y, width, height, false);
+    }
   }
 
   // Default to bottom-right corner with clean margin
   return {
-    x: area.x + area.width - PET_WIDTH - 28,
-    y: area.y + area.height - PET_HEIGHT - 28,
+    x: area.x + area.width - width - 28,
+    y: area.y + area.height - height - 28,
   };
+}
+
+function resizePetWindowForSkin(skin: PetSkin): void {
+  if (!petWindow || petWindow.isDestroyed()) return;
+  const { width, height } = getPetWindowSize(skin);
+  const bounds = petWindow.getBounds();
+  if (bounds.width === width && bounds.height === height) return;
+
+  // Keep bottom-center anchor stable when switching between cat/orb and pill
+  const anchorX = bounds.x + Math.round((bounds.width - width) / 2);
+  const anchorY = bounds.y + (bounds.height - height);
+  const clamped = clampPetPositionToWorkArea(
+    anchorX,
+    anchorY,
+    width,
+    height,
+    currentSettings.petSnapToEdge
+  );
+  petWindow.setBounds({ x: clamped.x, y: clamped.y, width, height }, false);
+  currentSettings = { ...currentSettings, petPosition: clamped };
 }
 
 function pinPetOnTop(): void {
@@ -274,11 +349,12 @@ function createPetWindow(): void {
     return;
   }
 
-  const pos = getValidPetPosition();
+  const { width: petWidth, height: petHeight } = getPetWindowSize(currentSettings.petSkin);
+  const pos = getValidPetPosition(currentSettings.petSkin);
 
   petWindow = new BrowserWindow({
-    width: PET_WIDTH,
-    height: PET_HEIGHT,
+    width: petWidth,
+    height: petHeight,
     x: pos.x,
     y: pos.y,
     type: process.platform === 'darwin' ? 'panel' : undefined,
@@ -703,6 +779,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle('settings:get', () => settingsStore.load());
   ipcMain.handle('settings:save', async (_e, next: AppSettings) => {
     const prevPet = currentSettings.showDesktopPet;
+    const prevSkin = currentSettings.petSkin;
     const prevAutoLaunch = currentSettings.autoLaunch;
     const prevMinimizeToTray = currentSettings.minimizeToTray;
 
@@ -724,6 +801,9 @@ function registerIpcHandlers(): void {
       } else if (petWindow && !petWindow.isDestroyed()) {
         petWindow.hide();
       }
+    } else if (prevSkin !== currentSettings.petSkin) {
+      resizePetWindowForSkin(currentSettings.petSkin);
+      currentSettings = await settingsStore.save(currentSettings);
     }
 
     if (
@@ -738,6 +818,153 @@ function registerIpcHandlers(): void {
     rescheduleTelemetryIfNeeded();
     return currentSettings;
   });
+
+  ipcMain.handle(
+    'ai:testConnection',
+    async (_e, config: AIProviderConfig): Promise<AIConnectionTestResult> => {
+      const startedAt = Date.now();
+      const rawBase = (config?.baseUrl || '').trim().replace(/\/+$/, '');
+      if (!rawBase) {
+        return {
+          ok: false,
+          latencyMs: 0,
+          message: '请先填写 API Base URL',
+        };
+      }
+
+      let parsedUrl: URL;
+      try {
+        parsedUrl = new URL(rawBase);
+      } catch {
+        return {
+          ok: false,
+          latencyMs: 0,
+          message: 'API Base URL 格式无效，请以 http:// 或 https:// 开头',
+        };
+      }
+
+      if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+        return {
+          ok: false,
+          latencyMs: 0,
+          message: '仅支持 http:// 或 https:// 协议的接口地址',
+        };
+      }
+
+      const headers: Record<string, string> = {
+        Accept: 'application/json',
+      };
+      if (config.apiKey && config.apiKey.trim()) {
+        headers.Authorization = `Bearer ${config.apiKey.trim()}`;
+      }
+
+      const controller = new AbortController();
+      const timeoutMs = 8000;
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+      try {
+        const modelsResp = await fetch(`${rawBase}/models`, {
+          method: 'GET',
+          headers,
+          signal: controller.signal,
+        });
+
+        const latencyMs = Date.now() - startedAt;
+
+        if (modelsResp.ok) {
+          let modelCount: number | undefined;
+          try {
+            const payload = (await modelsResp.json()) as { data?: unknown[]; models?: unknown[] };
+            if (Array.isArray(payload?.data)) {
+              modelCount = payload.data.length;
+            } else if (Array.isArray(payload?.models)) {
+              modelCount = payload.models.length;
+            }
+          } catch {
+            // Non-JSON or empty response is still reachable
+          }
+          return {
+            ok: true,
+            latencyMs,
+            modelCount,
+            message:
+              typeof modelCount === 'number'
+                ? `连接成功（${latencyMs} ms，发现 ${modelCount} 个可用模型）`
+                : `连接成功（${latencyMs} ms）`,
+          };
+        }
+
+        if (modelsResp.status === 401 || modelsResp.status === 403) {
+          return {
+            ok: false,
+            latencyMs,
+            message: `鉴权失败 (HTTP ${modelsResp.status})，请检查 API Key 是否正确`,
+          };
+        }
+
+        // Some OpenAI-compatible gateways don't implement GET /models; fallback to minimal chat probe
+        if (modelsResp.status === 404 || modelsResp.status === 405) {
+          const chatResp = await fetch(`${rawBase}/chat/completions`, {
+            method: 'POST',
+            headers: {
+              ...headers,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              model: (config.model || 'gpt-4o-mini').trim(),
+              messages: [{ role: 'user', content: 'ping' }],
+              max_tokens: 1,
+            }),
+            signal: controller.signal,
+          });
+          const chatLatency = Date.now() - startedAt;
+          if (chatResp.ok) {
+            return {
+              ok: true,
+              latencyMs: chatLatency,
+              message: `连接成功（${chatLatency} ms，模型响应正常）`,
+            };
+          }
+          if (chatResp.status === 401 || chatResp.status === 403) {
+            return {
+              ok: false,
+              latencyMs: chatLatency,
+              message: `鉴权失败 (HTTP ${chatResp.status})，请检查 API Key`,
+            };
+          }
+          const errSnippet = (await chatResp.text().catch(() => '')).slice(0, 140);
+          return {
+            ok: false,
+            latencyMs: chatLatency,
+            message: `接口返回 HTTP ${chatResp.status}${errSnippet ? `：${errSnippet}` : ''}`,
+          };
+        }
+
+        const errText = (await modelsResp.text().catch(() => '')).slice(0, 140);
+        return {
+          ok: false,
+          latencyMs,
+          message: `连接失败 (HTTP ${modelsResp.status})${errText ? `：${errText}` : ''}`,
+        };
+      } catch (err) {
+        const latencyMs = Date.now() - startedAt;
+        if (err instanceof Error && err.name === 'AbortError') {
+          return {
+            ok: false,
+            latencyMs,
+            message: '连接超时（超过 8 秒），请检查 Base URL 或本地代理设置',
+          };
+        }
+        return {
+          ok: false,
+          latencyMs,
+          message: `无法连接到服务器：${err instanceof Error ? err.message : String(err)}`,
+        };
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  );
 
   ipcMain.handle('pet:openMain', (_e, tab?: string) => {
     showAndFocusWindow(tab || 'dashboard');
@@ -761,10 +988,33 @@ function registerIpcHandlers(): void {
     petWindow.setPosition(Math.round(x), Math.round(y), false);
   });
 
+  ipcMain.handle('pet:snapToEdge', async () => {
+    if (!petWindow || petWindow.isDestroyed()) return null;
+    if (currentSettings.petLocked) return null;
+    const bounds = petWindow.getBounds();
+    const target = clampPetPositionToWorkArea(
+      bounds.x,
+      bounds.y,
+      bounds.width,
+      bounds.height,
+      currentSettings.petSnapToEdge
+    );
+    if (target.x !== bounds.x || target.y !== bounds.y) {
+      petWindow.setPosition(target.x, target.y, true);
+    }
+    currentSettings = await settingsStore.save({
+      ...currentSettings,
+      petPosition: target,
+    });
+    return target;
+  });
+
   ipcMain.handle('pet:contextMenu', () => {
     if (!petWindow || petWindow.isDestroyed()) return;
     const setSkin = async (skin: AppSettings['petSkin']) => {
-      currentSettings = await settingsStore.save({ ...currentSettings, petSkin: skin });
+      currentSettings = { ...currentSettings, petSkin: skin };
+      resizePetWindowForSkin(skin);
+      currentSettings = await settingsStore.save(currentSettings);
       broadcastSettings();
     };
     const menu = Menu.buildFromTemplate([
@@ -797,6 +1047,18 @@ function registerIpcHandlers(): void {
             click: () => void setSkin('pill'),
           },
         ],
+      },
+      {
+        label: '靠边自动吸附',
+        type: 'checkbox',
+        checked: currentSettings.petSnapToEdge,
+        click: async (item) => {
+          currentSettings = await settingsStore.save({
+            ...currentSettings,
+            petSnapToEdge: item.checked,
+          });
+          broadcastSettings();
+        },
       },
       {
         label: '锁定桌宠位置',
@@ -834,6 +1096,17 @@ function registerIpcHandlers(): void {
     });
     if (result.canceled || result.filePaths.length === 0) return null;
     return result.filePaths[0];
+  });
+
+  ipcMain.handle('fs:resolveDirectory', async (_e, targetPath: string) => {
+    if (!targetPath || typeof targetPath !== 'string') return null;
+    try {
+      const resolved = path.resolve(targetPath);
+      const stat = await fs.promises.stat(resolved);
+      return stat.isDirectory() ? resolved : path.dirname(resolved);
+    } catch {
+      return null;
+    }
   });
 
   ipcMain.handle('shell:showInFolder', (_e, targetPath: string) => {

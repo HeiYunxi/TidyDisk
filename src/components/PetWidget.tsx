@@ -43,7 +43,9 @@ export const PetWidget: React.FC = () => {
   const [dark, setDark] = useState(false);
   const [skin, setSkin] = useState<PetSkin>('cat');
   const [locked, setLocked] = useState(false);
+  const [petOpacity, setPetOpacity] = useState(1);
 
+  const pointerDownRef = useRef(false);
   const dragRef = useRef<{
     active: boolean;
     moved: boolean;
@@ -61,7 +63,7 @@ export const PetWidget: React.FC = () => {
   });
 
   useEffect(() => {
-    const onMouseMove = (e: MouseEvent) => {
+    const onPointerMove = (e: PointerEvent) => {
       const st = dragRef.current;
       if (!st.active) return;
       const dx = e.screenX - st.startScreenX;
@@ -74,26 +76,34 @@ export const PetWidget: React.FC = () => {
       }
     };
 
-    const onMouseUp = () => {
+    const endDrag = () => {
+      pointerDownRef.current = false;
+      const wasMoved = dragRef.current.active && dragRef.current.moved;
       dragRef.current.active = false;
+      if (wasMoved) {
+        void window.tidyApi.snapPetToEdge();
+      }
     };
 
-    window.addEventListener('mousemove', onMouseMove);
-    window.addEventListener('mouseup', onMouseUp);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
     return () => {
-      window.removeEventListener('mousemove', onMouseMove);
-      window.removeEventListener('mouseup', onMouseUp);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', endDrag);
+      window.removeEventListener('pointercancel', endDrag);
     };
   }, []);
 
-  const handleDragStart = async (e: React.MouseEvent) => {
+  const handleDragStart = async (e: React.PointerEvent) => {
     if (e.button !== 0 || locked) return;
     if ((e.target as HTMLElement).closest('button')) return;
 
+    pointerDownRef.current = true;
     const startScreenX = e.screenX;
     const startScreenY = e.screenY;
     const pos = await window.tidyApi.getPetPosition();
-    if (!pos) return;
+    if (!pointerDownRef.current || !pos) return;
     dragRef.current = {
       active: true,
       moved: false,
@@ -125,11 +135,13 @@ export const PetWidget: React.FC = () => {
       setDark(s.theme === 'dark');
       setSkin(s.petSkin || 'cat');
       setLocked(Boolean(s.petLocked));
+      setPetOpacity(typeof s.petOpacity === 'number' ? s.petOpacity : 1);
     });
     const unsub = window.tidyApi.onSettingsChanged((s) => {
       setDark(s.theme === 'dark');
       setSkin(s.petSkin || 'cat');
       setLocked(Boolean(s.petLocked));
+      setPetOpacity(typeof s.petOpacity === 'number' ? s.petOpacity : 1);
     });
 
     return () => {
@@ -176,10 +188,19 @@ export const PetWidget: React.FC = () => {
     setTimeout(() => setSpeech(null), 2600);
   };
 
+  const effectiveOpacity = hovered && petOpacity < 0.85 ? 0.94 : petOpacity;
+
   return (
     <div
-      className={`pet-root ${dark ? 'pet-dark' : ''}`}
-      onMouseDown={(e) => void handleDragStart(e)}
+      className={`pet-root skin-${skin} ${dark ? 'pet-dark' : ''}`}
+      style={{ opacity: effectiveOpacity }}
+      onPointerDown={(e) => void handleDragStart(e)}
+      onPointerUp={() => {
+        pointerDownRef.current = false;
+      }}
+      onPointerCancel={() => {
+        pointerDownRef.current = false;
+      }}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onContextMenu={(e) => {

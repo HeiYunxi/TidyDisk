@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ChevronRight,
   Eye,
@@ -22,10 +22,13 @@ import {
   formatDateTime,
   formatDurationMs,
 } from '../utils/format';
+import { useFolderDrop } from '../hooks/useFolderDrop';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { DiskTreemap } from './DiskTreemap';
 import { FilePreviewModal } from './FilePreviewModal';
 import { FileThumbnail } from './FileThumbnail';
+import { FolderDropOverlay } from './FolderDropOverlay';
+import { useToast } from './ToastProvider';
 
 interface AnalyzerViewProps {
   initialPath?: string;
@@ -40,6 +43,7 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
   deleteMode,
   onCleaned,
 }) => {
+  const toast = useToast();
   const [targetPath, setTargetPath] = useState(initialPath || '');
   const [scanning, setScanning] = useState(false);
   const [result, setResult] = useState<AnalysisResult | null>(null);
@@ -62,7 +66,7 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
     }
   };
 
-  const runAnalysis = async (dirPath: string) => {
+  const runAnalysis = useCallback(async (dirPath: string) => {
     if (!dirPath) return;
     setTargetPath(dirPath);
     setScanning(true);
@@ -73,13 +77,21 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
     } finally {
       setScanning(false);
     }
-  };
+  }, []);
+
+  const { isDragging, dropProps } = useFolderDrop({
+    disabled: scanning,
+    onDropFolder: (dir) => {
+      toast.info(`已载入目录，开始空间分析：${dir}`);
+      void runAnalysis(dir);
+    },
+  });
 
   useEffect(() => {
     if (initialPath) {
       void runAnalysis(initialPath);
     }
-  }, [initialPath]);
+  }, [initialPath, runAnalysis]);
 
   const handleSelectFolder = async () => {
     const picked = await window.tidyApi.selectFolder(targetPath || undefined);
@@ -103,11 +115,18 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
     if (pendingDelete.length === 0) return;
     setDeleting(true);
     try {
-      await window.tidyApi.executeCleanup(
+      const execRes = await window.tidyApi.executeCleanup(
         pendingDelete.map((n) => n.path),
         deleteMode
       );
       setPendingDelete([]);
+      if (execRes.deletedCount > 0) {
+        toast.success(
+          `已清理 ${execRes.deletedCount} 项，释放 ${formatBytes(execRes.freedBytes)}`
+        );
+      } else if (execRes.failed.length > 0) {
+        toast.warning(execRes.failed[0]?.error || '清理失败');
+      }
       onCleaned();
       if (targetPath) {
         await runAnalysis(targetPath);
@@ -118,7 +137,12 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
   };
 
   return (
-    <div className="stack-md">
+    <div className="stack-md drop-zone-container" {...dropProps}>
+      <FolderDropOverlay
+        visible={isDragging}
+        title="松开鼠标以载入目录 / 文件所在路径"
+        subtitle="拖入任意文件夹或文件，立即分析目录空间占用"
+      />
       {/* Directory Picker & Quick Shortcuts */}
       <div className="card stack-sm">
         <div className="row" style={{ gap: 10 }}>

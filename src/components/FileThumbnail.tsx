@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   File,
   FileArchive,
@@ -58,6 +58,10 @@ export const FileThumbnail: React.FC<FileThumbnailProps> = ({
   variant,
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [path]);
 
   const ext = isDirectory ? '' : getExt(path, extension);
   const isImage = !isDirectory && THUMB_IMAGE_EXTS.has(ext);

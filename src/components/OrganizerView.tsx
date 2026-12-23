@@ -29,6 +29,9 @@ import type {
   WatchStatus,
 } from '../types/electron';
 import { formatBytes, formatDateTime } from '../utils/format';
+import { useFolderDrop } from '../hooks/useFolderDrop';
+import { FolderDropOverlay } from './FolderDropOverlay';
+import { useToast } from './ToastProvider';
 
 interface OrganizerViewProps {
   quickDirs: QuickDirectory[];
@@ -82,6 +85,7 @@ export const OrganizerView: React.FC<OrganizerViewProps> = ({
   watchConfig,
   onOpenSettings,
 }) => {
+  const toast = useToast();
   const defaultDownloads = quickDirs.find((d) => d.id === 'downloads' && d.exists)?.path || '';
   const [targetDir, setTargetDir] = useState(defaultDownloads);
   const [strategy, setStrategy] = useState<OrganizeStrategy>('by-type');
@@ -246,13 +250,14 @@ export const OrganizerView: React.FC<OrganizerViewProps> = ({
     }
   };
 
-  const handlePreview = async () => {
-    if (!targetDir) return;
+  const handlePreview = async (overrideDir?: string) => {
+    const dir = overrideDir ?? targetDir;
+    if (!dir) return;
     setPlanning(true);
     setBanner(null);
     try {
       const nextPlan = await window.tidyApi.createOrganizePlan({
-        targetDir,
+        targetDir: dir,
         strategy,
         dateFormat,
         ignoreHidden,
@@ -281,6 +286,16 @@ export const OrganizerView: React.FC<OrganizerViewProps> = ({
     }
   };
 
+  const { isDragging, dropProps } = useFolderDrop({
+    disabled: planning || applying,
+    onDropFolder: (dir) => {
+      setTargetDir(dir);
+      setPlan(null);
+      toast.info(`已载入整理目录，正在生成预览：${dir}`);
+      void handlePreview(dir);
+    },
+  });
+
   const handleApply = async () => {
     if (!plan || selectedMoveIds.size === 0) return;
     setApplying(true);
@@ -296,6 +311,11 @@ export const OrganizerView: React.FC<OrganizerViewProps> = ({
           res.failed.length > 0 ? `（${res.failed.length} 项失败）` : ''
         }。若不满意可随时在下方点击“一键撤销”。`,
       });
+      if (res.failed.length > 0) {
+        toast.warning(`已整理 ${res.movedCount} 个文件，${res.failed.length} 项失败`);
+      } else {
+        toast.success(`整理完成：成功归类 ${res.movedCount} 个文件`);
+      }
       setPlan(null);
       await loadHistory();
     } finally {
@@ -312,19 +332,27 @@ export const OrganizerView: React.FC<OrganizerViewProps> = ({
         type: res.failed.length > 0 ? 'warning' : 'success',
         text: `已成功撤销！还原了 ${res.restoredCount} 个文件，并自动清理了 ${res.removedEmptyDirs} 个新建空分类目录。`,
       });
+      toast.success(`已撤销整理：还原 ${res.restoredCount} 个文件`);
       await loadHistory();
     } catch (err) {
+      const msg = `撤销失败：${err instanceof Error ? err.message : String(err)}`;
       setBanner({
         type: 'warning',
-        text: `撤销失败：${err instanceof Error ? err.message : String(err)}`,
+        text: msg,
       });
+      toast.error(msg);
     } finally {
       setUndoingId(null);
     }
   };
 
   return (
-    <div className="stack-md">
+    <div className="stack-md drop-zone-container" {...dropProps}>
+      <FolderDropOverlay
+        visible={isDragging}
+        title="松开鼠标以载入目录 / 文件所在路径"
+        subtitle="拖入任意文件夹或文件，立即生成整理预览方案"
+      />
       {/* Step 1: Pick Target & Strategy */}
       <div className="card stack-md">
         <div className="row" style={{ gap: 10 }}>
@@ -344,7 +372,7 @@ export const OrganizerView: React.FC<OrganizerViewProps> = ({
           <button
             className="btn btn-primary"
             disabled={!targetDir || planning}
-            onClick={handlePreview}
+            onClick={() => void handlePreview()}
           >
             {planning ? <RefreshCw size={15} className="spin" /> : <Eye size={15} />}
             {planning ? '正在生成方案...' : '预览整理方案 (Dry-run)'}

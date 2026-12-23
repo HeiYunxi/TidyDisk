@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import { PetWidget } from './components/PetWidget';
+import { ToastProvider } from './components/ToastProvider';
 import './index.css';
 
 const isPetMode = window.location.hash === '#pet';
@@ -12,5 +13,13 @@ if (isPetMode) {
 }
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>{isPetMode ? <PetWidget /> : <App />}</React.StrictMode>
+  <React.StrictMode>
+    {isPetMode ? (
+      <PetWidget />
+    ) : (
+      <ToastProvider>
+        <App />
+      </ToastProvider>
+    )}
+  </React.StrictMode>
 );

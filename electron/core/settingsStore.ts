@@ -2,12 +2,25 @@ import fs from 'fs';
 import path from 'path';
 import { AppSettings } from './types';
 
+export const PET_OPACITY_MIN = 0.45;
+export const PET_OPACITY_MAX = 1.0;
+
+export function clampPetOpacity(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return PET_OPACITY_MAX;
+  }
+  const clamped = Math.min(PET_OPACITY_MAX, Math.max(PET_OPACITY_MIN, value));
+  return Math.round(clamped * 100) / 100;
+}
+
 export const DEFAULT_SETTINGS: AppSettings = {
   minimizeToTray: true,
   showTrayStats: true,
   showDesktopPet: true,
   petSkin: 'cat',
   petLocked: false,
+  petOpacity: 1,
+  petSnapToEdge: true,
   autoLaunch: false,
   deleteMode: 'trash',
   theme: 'light',
@@ -29,6 +42,30 @@ export const DEFAULT_SETTINGS: AppSettings = {
   customCleanerRules: [],
 };
 
+function normalizeSettings(parsed: Partial<AppSettings>): AppSettings {
+  return {
+    ...DEFAULT_SETTINGS,
+    ...parsed,
+    petOpacity: clampPetOpacity(parsed.petOpacity),
+    petSnapToEdge:
+      typeof parsed.petSnapToEdge === 'boolean'
+        ? parsed.petSnapToEdge
+        : DEFAULT_SETTINGS.petSnapToEdge,
+    aiConfig: {
+      ...DEFAULT_SETTINGS.aiConfig,
+      ...(parsed.aiConfig || {}),
+    },
+    watchConfig: {
+      ...DEFAULT_SETTINGS.watchConfig,
+      ...(parsed.watchConfig || {}),
+    },
+    whitelistPaths: Array.isArray(parsed.whitelistPaths) ? parsed.whitelistPaths : [],
+    customCleanerRules: Array.isArray(parsed.customCleanerRules)
+      ? parsed.customCleanerRules
+      : [],
+  };
+}
+
 export class SettingsStore {
   private readonly filePath: string;
 
@@ -40,36 +77,16 @@ export class SettingsStore {
     try {
       const raw = await fs.promises.readFile(this.filePath, 'utf-8');
       const parsed = JSON.parse(raw) as Partial<AppSettings>;
-      return {
-        ...DEFAULT_SETTINGS,
-        ...parsed,
-        aiConfig: {
-          ...DEFAULT_SETTINGS.aiConfig,
-          ...(parsed.aiConfig || {}),
-        },
-        watchConfig: {
-          ...DEFAULT_SETTINGS.watchConfig,
-          ...(parsed.watchConfig || {}),
-        },
-        whitelistPaths: Array.isArray(parsed.whitelistPaths) ? parsed.whitelistPaths : [],
-        customCleanerRules: Array.isArray(parsed.customCleanerRules)
-          ? parsed.customCleanerRules
-          : [],
-      };
+      return normalizeSettings(parsed);
     } catch {
-      return {
-        ...DEFAULT_SETTINGS,
-        aiConfig: { ...DEFAULT_SETTINGS.aiConfig },
-        watchConfig: { ...DEFAULT_SETTINGS.watchConfig },
-        whitelistPaths: [],
-        customCleanerRules: [],
-      };
+      return normalizeSettings({});
     }
   }
 
   async save(next: AppSettings): Promise<AppSettings> {
+    const normalized = normalizeSettings(next);
     await fs.promises.mkdir(path.dirname(this.filePath), { recursive: true });
-    await fs.promises.writeFile(this.filePath, JSON.stringify(next, null, 2), 'utf-8');
-    return next;
+    await fs.promises.writeFile(this.filePath, JSON.stringify(normalized, null, 2), 'utf-8');
+    return normalized;
   }
 }

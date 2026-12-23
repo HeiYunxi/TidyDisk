@@ -66,6 +66,18 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
     return () => clearInterval(timer);
   }, [paused, refresh]);
 
+  useEffect(() => {
+    if (!pendingKill) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !killing) {
+        e.preventDefault();
+        setPendingKill(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [pendingKill, killing]);
+
   const filteredApps = useMemo(() => {
     if (!snapshot) return [];
     const q = filter.trim().toLowerCase();

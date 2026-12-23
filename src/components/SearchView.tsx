@@ -31,6 +31,7 @@ import {
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { FilePreviewModal } from './FilePreviewModal';
 import { FileThumbnail } from './FileThumbnail';
+import { useToast } from './ToastProvider';
 
 interface SearchViewProps {
   quickDirs: QuickDirectory[];
@@ -56,6 +57,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
   deleteMode,
   onCleaned,
 }) => {
+  const toast = useToast();
   const defaultRoot =
     quickDirs.find((d) => d.id === 'home' && d.exists)?.path ||
     quickDirs.find((d) => d.exists)?.path ||
@@ -169,9 +171,10 @@ export const SearchView: React.FC<SearchViewProps> = ({
     try {
       await navigator.clipboard.writeText(targetPath);
       setCopiedPath(targetPath);
+      toast.success('已复制文件路径到剪贴板');
       setTimeout(() => setCopiedPath((prev) => (prev === targetPath ? null : prev)), 1800);
     } catch {
-      // Ignore clipboard failure
+      toast.error('复制文件路径失败');
     }
   };
 
@@ -179,8 +182,15 @@ export const SearchView: React.FC<SearchViewProps> = ({
     if (!pendingDelete) return;
     setDeleting(true);
     try {
-      await window.tidyApi.executeCleanup([pendingDelete.path], deleteMode);
+      const execRes = await window.tidyApi.executeCleanup([pendingDelete.path], deleteMode);
       setPendingDelete(null);
+      if (execRes.deletedCount > 0) {
+        toast.success(
+          `已清理「${pendingDelete.name}」，释放 ${formatBytes(execRes.freedBytes)}`
+        );
+      } else if (execRes.failed.length > 0) {
+        toast.warning(execRes.failed[0]?.error || '清理失败');
+      }
       onCleaned();
       await executeSearch();
     } finally {
