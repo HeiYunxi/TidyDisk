@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Bot, CheckCircle2, Moon, Save, Shield, Sun, Terminal } from 'lucide-react';
 import type { AppSettings } from '../types/electron';
 
@@ -34,6 +34,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [saving, setSaving] = useState(false);
   const [savedToast, setSavedToast] = useState(false);
+
+  useEffect(() => {
+    setDraft(settings);
+  }, [settings]);
 
   const handleSave = async () => {
     setSaving(true);

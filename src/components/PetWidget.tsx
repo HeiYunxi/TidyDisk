@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { EyeOff, LayoutDashboard, Trash2 } from 'lucide-react';
 import type { SystemSnapshot } from '../types/electron';
 import { formatBytes } from '../utils/format';
@@ -38,6 +38,67 @@ export const PetWidget: React.FC = () => {
   const [poked, setPoked] = useState(false);
   const [speech, setSpeech] = useState<string | null>(null);
   const [dark, setDark] = useState(false);
+
+  const dragRef = useRef<{
+    active: boolean;
+    moved: boolean;
+    startScreenX: number;
+    startScreenY: number;
+    winStartX: number;
+    winStartY: number;
+  }>({
+    active: false,
+    moved: false,
+    startScreenX: 0,
+    startScreenY: 0,
+    winStartX: 0,
+    winStartY: 0,
+  });
+
+  useEffect(() => {
+    const onMouseMove = (e: MouseEvent) => {
+      const st = dragRef.current;
+      if (!st.active) return;
+      const dx = e.screenX - st.startScreenX;
+      const dy = e.screenY - st.startScreenY;
+      if (!st.moved && Math.hypot(dx, dy) > 4) {
+        st.moved = true;
+      }
+      if (st.moved) {
+        void window.tidyApi.setPetPosition(st.winStartX + dx, st.winStartY + dy);
+      }
+    };
+
+    const onMouseUp = () => {
+      dragRef.current.active = false;
+    };
+
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
+  }, []);
+
+  const handleDragStart = async (e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    // Ignore button clicks inside the hover action bar
+    if ((e.target as HTMLElement).closest('button')) return;
+
+    const startScreenX = e.screenX;
+    const startScreenY = e.screenY;
+    const pos = await window.tidyApi.getPetPosition();
+    if (!pos) return;
+    dragRef.current = {
+      active: true,
+      moved: false,
+      startScreenX,
+      startScreenY,
+      winStartX: pos.x,
+      winStartY: pos.y,
+    };
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -81,6 +142,10 @@ export const PetWidget: React.FC = () => {
   const dashOffset = circumference - (Math.min(100, ramPct) / 100) * circumference;
 
   const handlePoke = () => {
+    if (dragRef.current.moved) {
+      dragRef.current.moved = false;
+      return;
+    }
     setPoked(true);
     setTimeout(() => setPoked(false), 420);
 
@@ -99,6 +164,7 @@ export const PetWidget: React.FC = () => {
   return (
     <div
       className={`pet-root ${dark ? 'pet-dark' : ''}`}
+      onMouseDown={(e) => void handleDragStart(e)}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onContextMenu={(e) => {

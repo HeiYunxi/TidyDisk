@@ -137,9 +137,12 @@ describe('analyzer & duplicate services', () => {
     const subA = path.join(tempRoot, 'subA');
     const subB = path.join(tempRoot, 'subB');
     const emptySub = path.join(tempRoot, 'emptyFolder', 'nestedEmpty');
+    const dsStoreOnlyDir = path.join(tempRoot, 'finderVisitedEmpty');
     await fs.promises.mkdir(subA, { recursive: true });
     await fs.promises.mkdir(subB, { recursive: true });
     await fs.promises.mkdir(emptySub, { recursive: true });
+    await fs.promises.mkdir(dsStoreOnlyDir, { recursive: true });
+    await fs.promises.writeFile(path.join(dsStoreOnlyDir, '.DS_Store'), 'meta');
 
     const payloadDup = Buffer.alloc(4096, 'A');
     const payloadSameSizeDiff = Buffer.alloc(4096, 'B');
@@ -151,7 +154,7 @@ describe('analyzer & duplicate services', () => {
     await fs.promises.writeFile(path.join(subA, 'movie.mp4'), payloadLarge);
 
     const analysis = await analyzeDirectory(tempRoot);
-    expect(analysis.totalFiles).toBe(4);
+    expect(analysis.totalFiles).toBe(5);
     expect(analysis.topLargeFiles[0].name).toBe('movie.mp4');
     expect(analysis.categories.some((c) => c.category === 'images')).toBe(true);
     expect(analysis.categories.some((c) => c.category === 'videos')).toBe(true);
@@ -160,7 +163,8 @@ describe('analyzer & duplicate services', () => {
     expect(dupRes.totalGroups).toBe(1);
     expect(dupRes.groups[0].files.length).toBe(2);
     expect(dupRes.totalWastedBytes).toBe(4096);
-    expect(dupRes.emptyFolders.length).toBe(2); // nestedEmpty + emptyFolder
+    expect(dupRes.emptyFolders.length).toBe(3); // nestedEmpty + emptyFolder + finderVisitedEmpty (.DS_Store only)
+    expect(dupRes.emptyFolders).toContain(dsStoreOnlyDir);
   });
 });
 

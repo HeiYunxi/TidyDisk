@@ -461,6 +461,18 @@ function registerIpcHandlers(): void {
     return setDesktopPetVisible(target);
   });
 
+  ipcMain.handle('pet:getPosition', () => {
+    if (!petWindow || petWindow.isDestroyed()) return null;
+    const [x, y] = petWindow.getPosition();
+    return { x, y };
+  });
+
+  ipcMain.handle('pet:setPosition', (_e, x: number, y: number) => {
+    if (!petWindow || petWindow.isDestroyed()) return;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    petWindow.setPosition(Math.round(x), Math.round(y), false);
+  });
+
   ipcMain.handle('pet:contextMenu', () => {
     if (!petWindow || petWindow.isDestroyed()) return;
     const menu = Menu.buildFromTemplate([

@@ -79,9 +79,8 @@ export async function scanDuplicatesAndEmptyFolders(
       }
 
       if (dirent.name === '.DS_Store' || dirent.name === 'Thumbs.db') {
-        // OS metadata files don't count as real user content for duplicate hashing,
-        // but we still treat a folder containing them as non-empty unless truly empty.
-        isEmpty = false;
+        // OS Finder/Explorer metadata files do not count as user content;
+        // directories containing only these metadata files are effectively empty.
         continue;
       }
 
