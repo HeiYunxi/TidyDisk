@@ -1,26 +1,33 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
+  ActiveConnectionsSnapshot,
   AnalysisResult,
   AppSettings,
   CleanExecutionResult,
   CleanScanSummary,
   CleanupHistorySummary,
+  ConnectivityProbeResult,
   DeleteMode,
   DevJunkProjectItem,
+  DnsLookupResult,
+  DnsRecordType,
   DuplicateScanResult,
   FilePreviewInfo,
   FileSearchQuery,
   FileSearchResult,
   MediaScanQuery,
   MediaScanResult,
+  NetworkEnvironment,
   OrganizeApplyResult,
   OrganizeHistoryBatch,
   OrganizePlan,
   OrganizeRuleConfig,
   OrganizeUndoResult,
+  PingResult,
   ProcessSnapshot,
   QuickDirectory,
   SystemSnapshot,
+  TcpProbeResult,
   TerminateProcessResult,
   ThumbnailCachePruneResult,
   ThumbnailCacheStats,
@@ -33,6 +40,12 @@ export interface TidyApi {
   getSystemSnapshot: () => Promise<SystemSnapshot>;
   getRunningProcesses: () => Promise<ProcessSnapshot>;
   terminateProcesses: (pids: number[], force?: boolean) => Promise<TerminateProcessResult>;
+  getNetworkEnvironment: () => Promise<NetworkEnvironment>;
+  getActiveConnections: () => Promise<ActiveConnectionsSnapshot>;
+  runConnectivityCheck: () => Promise<ConnectivityProbeResult[]>;
+  lookupDns: (host: string, recordType?: DnsRecordType) => Promise<DnsLookupResult>;
+  probeTcpPort: (host: string, port: number, timeoutMs?: number) => Promise<TcpProbeResult>;
+  pingHost: (host: string, count?: number) => Promise<PingResult>;
   getQuickDirectories: () => Promise<QuickDirectory[]>;
   scanCleanable: () => Promise<CleanScanSummary>;
   scanDevJunk: (rootDir: string) => Promise<DevJunkProjectItem[]>;
@@ -78,6 +91,12 @@ const tidyApi: TidyApi = {
   getSystemSnapshot: () => ipcRenderer.invoke('system:snapshot'),
   getRunningProcesses: () => ipcRenderer.invoke('process:list'),
   terminateProcesses: (pids, force) => ipcRenderer.invoke('process:terminate', pids, force),
+  getNetworkEnvironment: () => ipcRenderer.invoke('network:env'),
+  getActiveConnections: () => ipcRenderer.invoke('network:connections'),
+  runConnectivityCheck: () => ipcRenderer.invoke('network:check'),
+  lookupDns: (host, recordType) => ipcRenderer.invoke('network:dns', host, recordType),
+  probeTcpPort: (host, port, timeoutMs) => ipcRenderer.invoke('network:tcp', host, port, timeoutMs),
+  pingHost: (host, count) => ipcRenderer.invoke('network:ping', host, count),
   getQuickDirectories: () => ipcRenderer.invoke('system:quickDirs'),
   scanCleanable: () => ipcRenderer.invoke('cleaner:scan'),
   scanDevJunk: (rootDir) => ipcRenderer.invoke('cleaner:scanDevJunk', rootDir),

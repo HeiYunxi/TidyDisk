@@ -5,6 +5,7 @@ import {
   FolderKanban,
   HardDrive,
   Images,
+  Network,
   Search,
   Settings,
   Sparkles,
@@ -21,6 +22,7 @@ export type NavTab =
   | 'analyzer'
   | 'duplicates'
   | 'organizer'
+  | 'network'
   | 'settings';
 
 interface SidebarProps {
@@ -38,6 +40,7 @@ const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: React.ReactNode; short
   { id: 'analyzer', label: '空间分析', icon: <HardDrive size={17} /> },
   { id: 'duplicates', label: '重复与空目录', icon: <Copy size={17} /> },
   { id: 'organizer', label: '文件智能整理', icon: <FolderKanban size={17} /> },
+  { id: 'network', label: '网络诊断', icon: <Network size={17} /> },
   { id: 'settings', label: '设置与 AI', icon: <Settings size={17} /> },
 ];
 
