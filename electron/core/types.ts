@@ -350,3 +350,39 @@ export interface FilePreviewInfo {
   convertedFrom?: string;
   error?: string;
 }
+
+export interface ProcessInfo {
+  pid: number;
+  ppid?: number;
+  name: string;
+  appName: string;
+  cpuPercent: number;
+  memoryBytes: number;
+  command: string;
+  protected: boolean;
+}
+
+export interface AppProcessGroup {
+  appName: string;
+  processCount: number;
+  totalCpuPercent: number;
+  totalMemoryBytes: number;
+  memoryPercentOfTotal: number;
+  protected: boolean;
+  pids: number[];
+  processes: ProcessInfo[];
+}
+
+export interface ProcessSnapshot {
+  totalProcesses: number;
+  totalApps: number;
+  apps: AppProcessGroup[];
+  processes: ProcessInfo[];
+  timestamp: number;
+}
+
+export interface TerminateProcessResult {
+  success: boolean;
+  terminatedCount: number;
+  failed: Array<{ pid: number; error: string }>;
+}
