@@ -10,6 +10,8 @@ import type {
   FilePreviewInfo,
   FileSearchQuery,
   FileSearchResult,
+  MediaScanQuery,
+  MediaScanResult,
   OrganizeApplyResult,
   OrganizeHistoryBatch,
   OrganizePlan,
@@ -34,6 +36,7 @@ export interface TidyApi {
   executeCleanup: (paths: string[], mode: DeleteMode) => Promise<CleanExecutionResult>;
   analyzeDirectory: (rootPath: string) => Promise<AnalysisResult>;
   searchFiles: (query: FileSearchQuery) => Promise<FileSearchResult>;
+  scanMedia: (query: MediaScanQuery) => Promise<MediaScanResult>;
   getFilePreview: (targetPath: string) => Promise<FilePreviewInfo>;
   scanDuplicates: (
     rootPath: string,
@@ -74,6 +77,7 @@ const tidyApi: TidyApi = {
   executeCleanup: (paths, mode) => ipcRenderer.invoke('cleaner:execute', paths, mode),
   analyzeDirectory: (rootPath) => ipcRenderer.invoke('analyzer:scan', rootPath),
   searchFiles: (query) => ipcRenderer.invoke('search:files', query),
+  scanMedia: (query) => ipcRenderer.invoke('media:scan', query),
   getFilePreview: (targetPath) => ipcRenderer.invoke('preview:get', targetPath),
   scanDuplicates: (rootPath, options) =>
     ipcRenderer.invoke('duplicates:scan', rootPath, options),

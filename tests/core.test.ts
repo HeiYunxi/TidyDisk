@@ -11,6 +11,7 @@ import {
 } from '../electron/core/cleanerService';
 import { analyzeDirectory } from '../electron/core/analyzerService';
 import { searchFiles } from '../electron/core/searchService';
+import { scanMedia } from '../electron/core/mediaService';
 import {
   buildThumbUrl,
   classifyPreviewKind,
@@ -262,6 +263,8 @@ describe('directory watcher auto-organize service', () => {
         debounceSeconds: 0.15,
       });
       expect(started.running).toBe(true);
+      // Allow macOS FSEvents / Windows ReadDirectoryChangesW watcher to attach
+      await new Promise((resolve) => setTimeout(resolve, 80));
 
       await fs.promises.writeFile(path.join(watchDir, 'report.pdf'), 'pdf-content');
       await fs.promises.writeFile(path.join(watchDir, 'pending.crdownload'), 'partial');
@@ -422,5 +425,50 @@ describe('running apps and process monitor', () => {
     const live = await getRunningProcesses();
     expect(live.totalProcesses).toBeGreaterThan(0);
     expect(live.totalApps).toBeGreaterThan(0);
+  });
+});
+
+describe('flat cross-folder media gallery scanner', () => {
+  it('flattens nested images/videos and handles Photos Library originals vs derivatives', async () => {
+    const deepDir = path.join(tempRoot, '2026', 'vacation', 'day1');
+    const photosOriginals = path.join(tempRoot, 'Photos Library.photoslibrary', 'originals', '7');
+    const photosDerivatives = path.join(
+      tempRoot,
+      'Photos Library.photoslibrary',
+      'resources',
+      'derivatives',
+      '7'
+    );
+    await fs.promises.mkdir(deepDir, { recursive: true });
+    await fs.promises.mkdir(photosOriginals, { recursive: true });
+    await fs.promises.mkdir(photosDerivatives, { recursive: true });
+
+    await fs.promises.writeFile(path.join(deepDir, 'sunset.jpg'), Buffer.alloc(4096, 'J'));
+    await fs.promises.writeFile(path.join(deepDir, 'beach.mov'), Buffer.alloc(8192, 'M'));
+    await fs.promises.writeFile(path.join(deepDir, 'readme.txt'), 'ignore me');
+    await fs.promises.writeFile(path.join(photosOriginals, 'IMG_001.heic'), Buffer.alloc(5000, 'H'));
+    await fs.promises.writeFile(
+      path.join(photosDerivatives, 'IMG_001_thumb.jpeg'),
+      Buffer.alloc(1024, 'T')
+    );
+
+    const res = await scanMedia({
+      scope: 'custom',
+      customDir: tempRoot,
+    });
+
+    expect(res.imageCount).toBe(2); // sunset.jpg + IMG_001.heic (derivative skipped!)
+    expect(res.videoCount).toBe(1); // beach.mov
+    expect(res.items.length).toBe(3);
+    expect(res.items.some((i) => i.name === 'IMG_001_thumb.jpeg')).toBe(false);
+    expect(res.items.every((i) => /^\d{4}-\d{2}$/.test(i.yearMonth))).toBe(true);
+
+    const videosOnly = await scanMedia({
+      scope: 'custom',
+      customDir: tempRoot,
+      mediaType: 'video',
+    });
+    expect(videosOnly.items.length).toBe(1);
+    expect(videosOnly.items[0].name).toBe('beach.mov');
   });
 });

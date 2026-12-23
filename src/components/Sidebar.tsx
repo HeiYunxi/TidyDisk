@@ -4,6 +4,7 @@ import {
   Copy,
   FolderKanban,
   HardDrive,
+  Images,
   Search,
   Settings,
   Sparkles,
@@ -15,6 +16,7 @@ import { formatBytes } from '../utils/format';
 export type NavTab =
   | 'dashboard'
   | 'search'
+  | 'media'
   | 'cleaner'
   | 'analyzer'
   | 'duplicates'
@@ -31,6 +33,7 @@ interface SidebarProps {
 const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: React.ReactNode; shortcut?: string }> = [
   { id: 'dashboard', label: '系统概览', icon: <Activity size={17} /> },
   { id: 'search', label: '快速查找', icon: <Search size={17} />, shortcut: '⌘K' },
+  { id: 'media', label: '图片与视频', icon: <Images size={17} /> },
   { id: 'cleaner', label: '智能清理', icon: <Trash2 size={17} /> },
   { id: 'analyzer', label: '空间分析', icon: <HardDrive size={17} /> },
   { id: 'duplicates', label: '重复与空目录', icon: <Copy size={17} /> },

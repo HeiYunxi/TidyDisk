@@ -9,6 +9,7 @@ import type {
 import { NavTab, Sidebar } from './components/Sidebar';
 import { DashboardView } from './components/DashboardView';
 import { SearchView } from './components/SearchView';
+import { MediaGalleryView } from './components/MediaGalleryView';
 import { CleanerView } from './components/CleanerView';
 import { AnalyzerView } from './components/AnalyzerView';
 import { DuplicatesView } from './components/DuplicatesView';
@@ -18,6 +19,7 @@ import { SettingsView } from './components/SettingsView';
 const TAB_TITLES: Record<NavTab, string> = {
   dashboard: '系统实时监控与概览',
   search: '快速查找本地文件',
+  media: '图片与视频媒体库（跨目录平铺）',
   cleaner: '可清理文件与构建垃圾扫描',
   analyzer: '磁盘空间占用与大文件分析',
   duplicates: '重复文件查重与空目录清理',
@@ -201,6 +203,13 @@ export function App() {
           {activeTab === 'search' && (
             <SearchView
               quickDirs={quickDirs}
+              deleteMode={settings.deleteMode}
+              onCleaned={() => void fetchSnapshot()}
+            />
+          )}
+
+          {activeTab === 'media' && (
+            <MediaGalleryView
               deleteMode={settings.deleteMode}
               onCleaned={() => void fetchSnapshot()}
             />
