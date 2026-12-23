@@ -334,3 +334,19 @@ export interface FileSearchResult {
   truncated: boolean;
   durationMs: number;
 }
+
+export type PreviewKind = 'image' | 'video' | 'audio' | 'pdf' | 'text' | 'unsupported';
+
+export interface FilePreviewInfo {
+  path: string;
+  name: string;
+  extension: string;
+  size: number;
+  modifiedAt: number;
+  kind: PreviewKind;
+  mediaUrl?: string;
+  textContent?: string;
+  truncated?: boolean;
+  convertedFrom?: string;
+  error?: string;
+}

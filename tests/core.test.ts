@@ -11,6 +11,7 @@ import {
 } from '../electron/core/cleanerService';
 import { analyzeDirectory } from '../electron/core/analyzerService';
 import { searchFiles } from '../electron/core/searchService';
+import { classifyPreviewKind, getFilePreview } from '../electron/core/previewService';
 import { scanDuplicatesAndEmptyFolders } from '../electron/core/duplicateService';
 import {
   applyOrganizePlan,
@@ -326,5 +327,37 @@ describe('fast file search service', () => {
       useSpotlight: false,
     });
     expect(withNmRes.items.length).toBe(2);
+  });
+});
+
+describe('file preview service', () => {
+  it('classifies preview kinds and builds mediaUrl / truncated text previews', async () => {
+    expect(classifyPreviewKind('photo.jpeg')).toBe('image');
+    expect(classifyPreviewKind('clip.mov')).toBe('video');
+    expect(classifyPreviewKind('track.mp3')).toBe('audio');
+    expect(classifyPreviewKind('doc.pdf')).toBe('pdf');
+    expect(classifyPreviewKind('notes.md')).toBe('text');
+    expect(classifyPreviewKind('archive.zip')).toBe('unsupported');
+
+    const imgFile = path.join(tempRoot, 'sample.jpg');
+    const txtFile = path.join(tempRoot, 'notes.txt');
+    const bigLog = path.join(tempRoot, 'big.log');
+    await fs.promises.writeFile(imgFile, Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+    await fs.promises.writeFile(txtFile, 'Hello TidyDisk Preview');
+    await fs.promises.writeFile(bigLog, 'A'.repeat(80 * 1024));
+
+    const imgPreview = await getFilePreview(imgFile);
+    expect(imgPreview.kind).toBe('image');
+    expect(imgPreview.mediaUrl).toContain('tidydisk-media://local?path=');
+
+    const txtPreview = await getFilePreview(txtFile);
+    expect(txtPreview.kind).toBe('text');
+    expect(txtPreview.textContent).toBe('Hello TidyDisk Preview');
+    expect(txtPreview.truncated).toBe(false);
+
+    const logPreview = await getFilePreview(bigLog);
+    expect(logPreview.kind).toBe('text');
+    expect(logPreview.truncated).toBe(true);
+    expect(logPreview.textContent!.length).toBe(64 * 1024);
   });
 });

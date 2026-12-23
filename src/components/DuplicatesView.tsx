@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Copy,
+  Eye,
   FolderMinus,
   FolderOpen,
   FolderSearch,
@@ -16,6 +17,7 @@ import type {
 } from '../types/electron';
 import { formatBytes, formatDateTime, formatDurationMs } from '../utils/format';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
+import { FilePreviewModal } from './FilePreviewModal';
 
 interface DuplicatesViewProps {
   quickDirs: QuickDirectory[];
@@ -39,6 +41,10 @@ export const DuplicatesView: React.FC<DuplicatesViewProps> = ({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [previewState, setPreviewState] = useState<{ paths: string[]; index: number }>({
+    paths: [],
+    index: -1,
+  });
 
   const runScan = async (dirPath: string) => {
     if (!dirPath) return;
@@ -318,7 +324,15 @@ export const DuplicatesView: React.FC<DuplicatesViewProps> = ({
                                   }}
                                 />
                               </td>
-                              <td style={{ maxWidth: 460 }}>
+                              <td
+                                style={{ maxWidth: 460, cursor: 'pointer' }}
+                                onClick={() =>
+                                  setPreviewState({
+                                    paths: group.files.map((f) => f.path),
+                                    index: group.files.findIndex((f) => f.path === file.path),
+                                  })
+                                }
+                              >
                                 <div className="truncate" style={{ fontWeight: 500 }}>
                                   {file.name}
                                 </div>
@@ -327,14 +341,28 @@ export const DuplicatesView: React.FC<DuplicatesViewProps> = ({
                               <td className="muted" style={{ width: 145, fontSize: 12 }}>
                                 {formatDateTime(file.modifiedAt)}
                               </td>
-                              <td style={{ width: 44, textAlign: 'right' }}>
-                                <button
-                                  className="btn btn-ghost btn-icon"
-                                  title="在文件夹中显示"
-                                  onClick={() => window.tidyApi.showItemInFolder(file.path)}
-                                >
-                                  <FolderOpen size={14} />
-                                </button>
+                              <td style={{ width: 78, textAlign: 'right' }}>
+                                <div className="row" style={{ justifyContent: 'flex-end', gap: 2 }}>
+                                  <button
+                                    className="btn btn-ghost btn-icon"
+                                    title="快速预览"
+                                    onClick={() =>
+                                      setPreviewState({
+                                        paths: group.files.map((f) => f.path),
+                                        index: group.files.findIndex((f) => f.path === file.path),
+                                      })
+                                    }
+                                  >
+                                    <Eye size={14} color="var(--accent)" />
+                                  </button>
+                                  <button
+                                    className="btn btn-ghost btn-icon"
+                                    title="在文件夹中显示"
+                                    onClick={() => window.tidyApi.showItemInFolder(file.path)}
+                                  >
+                                    <FolderOpen size={14} />
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           );
@@ -397,6 +425,14 @@ export const DuplicatesView: React.FC<DuplicatesViewProps> = ({
           )}
         </>
       )}
+
+      <FilePreviewModal
+        paths={previewState.paths}
+        currentIndex={previewState.index}
+        deleteMode={deleteMode}
+        onChangeIndex={(idx) => setPreviewState((prev) => ({ ...prev, index: idx }))}
+        onClose={() => setPreviewState({ paths: [], index: -1 })}
+      />
 
       <ConfirmDeleteModal
         open={confirmOpen}
