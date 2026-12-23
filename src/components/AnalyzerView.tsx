@@ -23,6 +23,7 @@ import {
   formatDurationMs,
 } from '../utils/format';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
+import { DiskTreemap } from './DiskTreemap';
 import { FilePreviewModal } from './FilePreviewModal';
 import { FileThumbnail } from './FileThumbnail';
 
@@ -42,7 +43,7 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
   const [targetPath, setTargetPath] = useState(initialPath || '');
   const [scanning, setScanning] = useState(false);
   const [result, setResult] = useState<AnalysisResult | null>(null);
-  const [viewMode, setViewMode] = useState<'tree' | 'large'>('tree');
+  const [viewMode, setViewMode] = useState<'tree' | 'treemap' | 'large'>('tree');
   const [displayMode, setDisplayMode] = useState<'list' | 'grid'>('list');
   const [nodeStack, setNodeStack] = useState<FileNode[]>([]);
 
@@ -217,6 +218,12 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
                     目录占比钻取
                   </button>
                   <button
+                    className={`pill-tab ${viewMode === 'treemap' ? 'active' : ''}`}
+                    onClick={() => setViewMode('treemap')}
+                  >
+                    矩形树图
+                  </button>
+                  <button
                     className={`pill-tab ${viewMode === 'large' ? 'active' : ''}`}
                     onClick={() => setViewMode('large')}
                   >
@@ -224,26 +231,28 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
                   </button>
                 </div>
 
-                <div className="pill-tabs">
-                  <button
-                    className={`pill-tab ${displayMode === 'list' ? 'active' : ''}`}
-                    title="列表视图（含缩略图）"
-                    onClick={() => setDisplayMode('list')}
-                  >
-                    <span className="row" style={{ gap: 4 }}>
-                      <LayoutList size={14} /> 列表
-                    </span>
-                  </button>
-                  <button
-                    className={`pill-tab ${displayMode === 'grid' ? 'active' : ''}`}
-                    title="网格画廊视图（直接预览缩略图）"
-                    onClick={() => setDisplayMode('grid')}
-                  >
-                    <span className="row" style={{ gap: 4 }}>
-                      <LayoutGrid size={14} /> 网格
-                    </span>
-                  </button>
-                </div>
+                {viewMode !== 'treemap' && (
+                  <div className="pill-tabs">
+                    <button
+                      className={`pill-tab ${displayMode === 'list' ? 'active' : ''}`}
+                      title="列表视图（含缩略图）"
+                      onClick={() => setDisplayMode('list')}
+                    >
+                      <span className="row" style={{ gap: 4 }}>
+                        <LayoutList size={14} /> 列表
+                      </span>
+                    </button>
+                    <button
+                      className={`pill-tab ${displayMode === 'grid' ? 'active' : ''}`}
+                      title="网格画廊视图（直接预览缩略图）"
+                      onClick={() => setDisplayMode('grid')}
+                    >
+                      <span className="row" style={{ gap: 4 }}>
+                        <LayoutGrid size={14} /> 网格
+                      </span>
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -496,6 +505,40 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
                   )}
                 </div>
               )}
+            </div>
+          )}
+
+          {/* Interactive Squarified Disk Treemap */}
+          {viewMode === 'treemap' && currentNode && (
+            <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+              <div
+                className="row-wrap"
+                style={{
+                  padding: '12px 16px',
+                  borderBottom: '1px solid var(--border)',
+                  background: 'var(--bg-subtle)',
+                }}
+              >
+                {nodeStack.map((node, idx) => (
+                  <React.Fragment key={node.path}>
+                    {idx > 0 && <ChevronRight size={14} className="muted" />}
+                    <button
+                      className={`btn btn-sm ${
+                        idx === nodeStack.length - 1 ? 'btn-primary' : 'btn-ghost'
+                      }`}
+                      onClick={() => setNodeStack(nodeStack.slice(0, idx + 1))}
+                    >
+                      {node.name}
+                    </button>
+                  </React.Fragment>
+                ))}
+              </div>
+
+              <DiskTreemap
+                root={currentNode}
+                onDrillInto={handleDrillInto}
+                onPreviewFile={(file) => openPreview(currentNode.children || [], file)}
+              />
             </div>
           )}
 

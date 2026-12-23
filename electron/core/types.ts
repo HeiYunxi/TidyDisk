@@ -106,6 +106,23 @@ export interface CleanExecutionResult {
   timestamp: number;
 }
 
+export interface CleanupHistoryEntry {
+  id: string;
+  timestamp: number;
+  mode: DeleteMode;
+  freedBytes: number;
+  deletedCount: number;
+  failedCount: number;
+}
+
+export interface CleanupHistorySummary {
+  lifetimeFreedBytes: number;
+  last30DaysFreedBytes: number;
+  totalRuns: number;
+  totalDeletedItems: number;
+  recent: CleanupHistoryEntry[];
+}
+
 export interface DevJunkProjectItem {
   id: string;
   projectName: string;
@@ -286,6 +303,8 @@ export interface AppSettings {
   theme: 'light' | 'dark' | 'system';
   aiConfig: AIProviderConfig;
   watchConfig: WatchOrganizeConfig;
+  whitelistPaths: string[];
+  customCleanerRules: CleanerRule[];
 }
 
 export interface QuickDirectory {

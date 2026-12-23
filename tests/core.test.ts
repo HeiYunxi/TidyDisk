@@ -592,3 +592,168 @@ describe('flat cross-folder media gallery scanner', () => {
     expect(videosOnly.items[0].name).toBe('beach.mov');
   });
 });
+
+describe('cleanup history store', () => {
+  it('records cleanup runs, persists across instances, and summarizes lifetime vs 30-day totals', async () => {
+    const { CleanupHistoryStore } = await import('../electron/core/cleanupHistoryStore');
+    const historyDir = path.join(tempRoot, 'cleanup-history');
+    const store = new CleanupHistoryStore(historyDir);
+
+    const now = 1_750_000_000_000;
+    const fortyDaysAgo = now - 40 * 24 * 60 * 60 * 1000;
+    const fiveDaysAgo = now - 5 * 24 * 60 * 60 * 1000;
+
+    await store.record({
+      timestamp: fortyDaysAgo,
+      mode: 'trash',
+      freedBytes: 500_000,
+      deletedCount: 5,
+      failedCount: 0,
+    });
+    await store.record({
+      timestamp: fiveDaysAgo,
+      mode: 'trash',
+      freedBytes: 1_500_000,
+      deletedCount: 12,
+      failedCount: 1,
+    });
+    await store.record({
+      timestamp: now - 1000,
+      mode: 'permanent',
+      freedBytes: 2_000_000,
+      deletedCount: 8,
+      failedCount: 0,
+    });
+
+    const reloaded = new CleanupHistoryStore(historyDir);
+    const summary = await reloaded.getSummary(now);
+
+    expect(summary.totalRuns).toBe(3);
+    expect(summary.lifetimeFreedBytes).toBe(4_000_000);
+    expect(summary.last30DaysFreedBytes).toBe(3_500_000);
+    expect(summary.totalDeletedItems).toBe(25);
+    expect(summary.recent.length).toBe(3);
+    expect(summary.recent[0].mode).toBe('permanent');
+    expect(summary.recent[0].freedBytes).toBe(2_000_000);
+    expect(summary.recent[2].timestamp).toBe(fortyDaysAgo);
+  });
+});
+
+describe('cleaner whitelist & protection guards', () => {
+  it('matches exact & nested paths while excluding sibling prefixes, and blocks scanning & deletion', async () => {
+    const { isWhitelistedPath } = await import('../electron/core/cleanerService');
+    const cacheDir = path.join(tempRoot, 'wl-cache');
+    const keepDir = path.join(cacheDir, 'keep');
+    const keepSiblingDir = path.join(cacheDir, 'keep-extra');
+    await fs.promises.mkdir(keepDir, { recursive: true });
+    await fs.promises.mkdir(keepSiblingDir, { recursive: true });
+
+    const keptFile = path.join(keepDir, 'important.dat');
+    const siblingFile = path.join(keepSiblingDir, 'temp.dat');
+    const looseFile = path.join(cacheDir, 'trash.log');
+    await fs.promises.writeFile(keptFile, 'A'.repeat(2048));
+    await fs.promises.writeFile(siblingFile, 'B'.repeat(1024));
+    await fs.promises.writeFile(looseFile, 'C'.repeat(512));
+
+    const whitelist = [keepDir];
+    expect(isWhitelistedPath(keepDir, whitelist)).toBe(true);
+    expect(isWhitelistedPath(keptFile, whitelist)).toBe(true);
+    expect(isWhitelistedPath(keepSiblingDir, whitelist)).toBe(false);
+    expect(isWhitelistedPath(siblingFile, whitelist)).toBe(false);
+    expect(isWhitelistedPath(looseFile, whitelist)).toBe(false);
+
+    // scanSingleRule must skip whitelisted directory while still returning non-whitelisted items
+    const scanRes = await scanSingleRule(
+      {
+        id: 'wl-test-rule',
+        name: 'Whitelist Test',
+        description: 'Test whitelist skip',
+        category: 'system',
+        risk: 'safe',
+        platforms: ['darwin', 'win32', 'linux'],
+        paths: [cacheDir],
+        cleanContentsOnly: true,
+      },
+      whitelist
+    );
+    expect(scanRes.entries.some((e) => e.path === keepDir)).toBe(false);
+    expect(scanRes.entries.some((e) => e.path === keepSiblingDir)).toBe(true);
+    expect(scanRes.entries.some((e) => e.path === looseFile)).toBe(true);
+
+    // executeCleanup must refuse deleting whitelisted items or ancestors containing whitelisted items
+    const trashed: string[] = [];
+    const execRes = await executeCleanup(
+      [keptFile, cacheDir, looseFile],
+      'trash',
+      async (p) => {
+        trashed.push(p);
+        await fs.promises.rm(p, { recursive: true, force: true });
+      },
+      whitelist
+    );
+
+    expect(execRes.deletedCount).toBe(1);
+    expect(execRes.failed.length).toBe(2);
+    expect(trashed).toEqual([looseFile]);
+    expect(fs.existsSync(keptFile)).toBe(true);
+    expect(fs.existsSync(looseFile)).toBe(false);
+  });
+});
+
+describe('squarified disk treemap layout', () => {
+  it('produces non-overlapping positive rectangles summing to container area', async () => {
+    const { computeTreemapRects } = await import('../src/components/DiskTreemap');
+
+    expect(computeTreemapRects([], 100, 100)).toEqual([]);
+    expect(computeTreemapRects([{ id: 'z', size: 0 }], 100, 100)).toEqual([]);
+
+    const items = [
+      { id: 'a', size: 600 },
+      { id: 'b', size: 300 },
+      { id: 'c', size: 200 },
+      { id: 'd', size: 120 },
+      { id: 'e', size: 80 },
+      { id: 'f', size: 50 },
+      { id: 'g', size: 25 },
+      { id: 'h', size: 10 },
+    ];
+
+    const W = 800;
+    const H = 400;
+    const rects = computeTreemapRects(items, W, H);
+
+    expect(rects.length).toBe(items.length);
+
+    let areaSum = 0;
+    let percentSum = 0;
+    const eps = 1e-6;
+
+    for (const r of rects) {
+      expect(r.width).toBeGreaterThan(0);
+      expect(r.height).toBeGreaterThan(0);
+      expect(r.x).toBeGreaterThanOrEqual(-eps);
+      expect(r.y).toBeGreaterThanOrEqual(-eps);
+      expect(r.x + r.width).toBeLessThanOrEqual(W + eps);
+      expect(r.y + r.height).toBeLessThanOrEqual(H + eps);
+      areaSum += r.width * r.height;
+      percentSum += r.percent;
+    }
+
+    expect(areaSum).toBeCloseTo(W * H, 4);
+    expect(percentSum).toBeCloseTo(100, 4);
+
+    // Verify pairwise non-overlapping rectangles
+    for (let i = 0; i < rects.length; i++) {
+      for (let j = i + 1; j < rects.length; j++) {
+        const a = rects[i];
+        const b = rects[j];
+        const separated =
+          a.x + a.width <= b.x + eps ||
+          b.x + b.width <= a.x + eps ||
+          a.y + a.height <= b.y + eps ||
+          b.y + b.height <= a.y + eps;
+        expect(separated).toBe(true);
+      }
+    }
+  });
+});

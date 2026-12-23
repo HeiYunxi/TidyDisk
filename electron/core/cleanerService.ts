@@ -15,6 +15,58 @@ import { expandPath, getPlatform, isProtectedPath } from './platform';
 
 const MAX_DIR_DEPTH = 16;
 
+function normalizeForWhitelist(rawPath: string): string {
+  const expanded = expandPath(rawPath.trim());
+  if (!expanded) return '';
+  const resolved = path.resolve(expanded);
+  const parsed = path.parse(resolved);
+  const cleaned = resolved === parsed.root ? resolved : resolved.replace(/[\\/]+$/, '');
+  const platform = getPlatform();
+  return platform === 'win32' || platform === 'darwin' ? cleaned.toLowerCase() : cleaned;
+}
+
+/**
+ * Checks whether `targetPath` equals or resides inside any directory listed in `whitelistPaths`.
+ */
+export function isWhitelistedPath(targetPath: string, whitelistPaths: string[]): boolean {
+  if (!targetPath || !whitelistPaths || whitelistPaths.length === 0) return false;
+  const normalizedTarget = normalizeForWhitelist(targetPath);
+  if (!normalizedTarget) return false;
+  const sep = path.sep;
+
+  for (const rawEntry of whitelistPaths) {
+    if (!rawEntry || !rawEntry.trim()) continue;
+    const normalizedRule = normalizeForWhitelist(rawEntry);
+    if (!normalizedRule) continue;
+
+    if (normalizedTarget === normalizedRule) return true;
+    const prefix = normalizedRule.endsWith(sep) ? normalizedRule : `${normalizedRule}${sep}`;
+    if (normalizedTarget.startsWith(prefix)) return true;
+  }
+
+  return false;
+}
+
+/**
+ * Checks whether `targetPath` is an ancestor directory containing any whitelisted path.
+ */
+function containsWhitelistedPath(targetPath: string, whitelistPaths: string[]): boolean {
+  if (!targetPath || !whitelistPaths || whitelistPaths.length === 0) return false;
+  const normalizedTarget = normalizeForWhitelist(targetPath);
+  if (!normalizedTarget) return false;
+  const sep = path.sep;
+  const prefix = normalizedTarget.endsWith(sep) ? normalizedTarget : `${normalizedTarget}${sep}`;
+
+  for (const rawEntry of whitelistPaths) {
+    if (!rawEntry || !rawEntry.trim()) continue;
+    const normalizedRule = normalizeForWhitelist(rawEntry);
+    if (!normalizedRule) continue;
+    if (normalizedRule.startsWith(prefix)) return true;
+  }
+
+  return false;
+}
+
 /**
  * Recursively computes size of a file or directory safely (no symlink traversal).
  */
@@ -53,7 +105,10 @@ export async function computePathSize(targetPath: string, depth = 0): Promise<nu
   }
 }
 
-export async function scanSingleRule(rule: CleanerRule): Promise<CleanableRuleResult> {
+export async function scanSingleRule(
+  rule: CleanerRule,
+  whitelistPaths: string[] = []
+): Promise<CleanableRuleResult> {
   const entries: CleanableEntry[] = [];
   const matchedRoots: string[] = [];
   const seenPaths = new Set<string>();
@@ -65,6 +120,7 @@ export async function scanSingleRule(rule: CleanerRule): Promise<CleanableRuleRe
     const resolved = expandPath(rawPath);
     if (!resolved || seenPaths.has(resolved)) continue;
     seenPaths.add(resolved);
+    if (isWhitelistedPath(resolved, whitelistPaths)) continue;
 
     try {
       const rootStat = await fs.promises.lstat(resolved);
@@ -80,7 +136,13 @@ export async function scanSingleRule(rule: CleanerRule): Promise<CleanableRuleRe
             batch.map(async (dirent): Promise<CleanableEntry | null> => {
               if (dirent.isSymbolicLink()) return null;
               const childPath = path.join(resolved, dirent.name);
-              if (isProtectedPath(childPath)) return null;
+              if (
+                isProtectedPath(childPath) ||
+                isWhitelistedPath(childPath, whitelistPaths) ||
+                containsWhitelistedPath(childPath, whitelistPaths)
+              ) {
+                return null;
+              }
 
               try {
                 const st = await fs.promises.lstat(childPath);
@@ -115,7 +177,11 @@ export async function scanSingleRule(rule: CleanerRule): Promise<CleanableRuleRe
             if (item) entries.push(item);
           }
         }
-      } else if (!isProtectedPath(resolved)) {
+      } else if (
+        !isProtectedPath(resolved) &&
+        !isWhitelistedPath(resolved, whitelistPaths) &&
+        !containsWhitelistedPath(resolved, whitelistPaths)
+      ) {
         const size = rootStat.isDirectory() ? await computePathSize(resolved) : rootStat.size;
         entries.push({
           path: resolved,
@@ -146,14 +212,19 @@ export async function scanSingleRule(rule: CleanerRule): Promise<CleanableRuleRe
   };
 }
 
-export async function scanCleanableFiles(customRules?: CleanerRule[]): Promise<CleanScanSummary> {
+export async function scanCleanableFiles(
+  customRules?: CleanerRule[],
+  whitelistPaths: string[] = []
+): Promise<CleanScanSummary> {
   const start = Date.now();
   const platform = getPlatform();
   const activeRules = (customRules || CLEANER_RULES).filter((r) =>
     r.platforms.includes(platform)
   );
 
-  const results = await Promise.all(activeRules.map((rule) => scanSingleRule(rule)));
+  const results = await Promise.all(
+    activeRules.map((rule) => scanSingleRule(rule, whitelistPaths))
+  );
 
   // Keep rules that exist or have items, sorted by reclaimable size descending
   const sorted = results.sort((a, b) => b.totalSize - a.totalSize);
@@ -186,12 +257,14 @@ const DEV_JUNK_NAMES = new Set<DevJunkProjectItem['kind']>([
  */
 export async function scanDevJunkInDirectory(
   rootDir: string,
-  maxDepth = 5
+  maxDepth = 5,
+  whitelistPaths: string[] = []
 ): Promise<DevJunkProjectItem[]> {
   const items: DevJunkProjectItem[] = [];
 
   async function walk(dir: string, depth: number): Promise<void> {
     if (depth > maxDepth) return;
+    if (isWhitelistedPath(dir, whitelistPaths)) return;
     let dirents: fs.Dirent[];
     try {
       dirents = await fs.promises.readdir(dir, { withFileTypes: true });
@@ -204,7 +277,10 @@ export async function scanDevJunkInDirectory(
       if (dirent.name === '.git') continue;
 
       const fullPath = path.join(dir, dirent.name);
+      if (isWhitelistedPath(fullPath, whitelistPaths)) continue;
+
       if (DEV_JUNK_NAMES.has(dirent.name as DevJunkProjectItem['kind'])) {
+        if (containsWhitelistedPath(fullPath, whitelistPaths)) continue;
         try {
           const st = await fs.promises.lstat(fullPath);
           const size = await computePathSize(fullPath);
@@ -278,25 +354,41 @@ function isInsideMacTrash(targetPath: string): boolean {
 
 /**
  * Safely deletes paths via system Trash (default) or permanent removal.
- * Strictly blocks any protected system or root user path.
+ * Strictly blocks any protected system, root user, or whitelisted path.
  */
 export async function executeCleanup(
   paths: string[],
   mode: DeleteMode,
-  trashHandler: TrashHandler
+  trashHandler: TrashHandler,
+  whitelistPaths: string[] = []
 ): Promise<CleanExecutionResult> {
   let freedBytes = 0;
   let deletedCount = 0;
   const failed: Array<{ path: string; error: string }> = [];
 
-  // Deduplicate and remove nested child paths when an ancestor is also selected
-  const uniquePaths = filterNestedPaths(paths);
+  const dedupedInputs = Array.from(new Set(paths.map((p) => path.resolve(p))));
+  const allowedPaths: string[] = [];
 
-  for (const target of uniquePaths) {
+  for (const target of dedupedInputs) {
     if (isProtectedPath(target)) {
       failed.push({ path: target, error: '受系统安全策略保护，禁止删除该路径' });
       continue;
     }
+    if (isWhitelistedPath(target, whitelistPaths)) {
+      failed.push({ path: target, error: '该路径位于清理白名单中，已受保护禁止删除' });
+      continue;
+    }
+    if (containsWhitelistedPath(target, whitelistPaths)) {
+      failed.push({ path: target, error: '该目录包含白名单保护路径，已受保护禁止删除' });
+      continue;
+    }
+    allowedPaths.push(target);
+  }
+
+  // Deduplicate and remove nested child paths only among allowed deletion targets
+  const uniquePaths = filterNestedPaths(allowedPaths);
+
+  for (const target of uniquePaths) {
 
     try {
       const st = await fs.promises.lstat(target);
