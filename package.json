@@ -1,7 +1,7 @@
 {
   "name": "tidydisk",
   "productName": "TidyDisk",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "跨平台电脑文件整理、内存磁盘监控与安全清理工具（支持 macOS & Windows）",
   "author": "HeiYunxi",
   "main": "dist-electron/main.js",

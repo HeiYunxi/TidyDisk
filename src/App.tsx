@@ -29,12 +29,16 @@ const TAB_TITLES: Record<NavTab, string> = {
   settings: '应用设置与 AI 接口配置',
 };
 
+const SIDEBAR_COLLAPSED_KEY = 'tidydisk-sidebar-collapsed';
+
 const FALLBACK_SETTINGS: AppSettings = {
   minimizeToTray: true,
   showTrayStats: true,
   showDesktopPet: true,
   petSkin: 'cat',
   petLocked: false,
+  petOpacity: 1,
+  petSnapToEdge: true,
   autoLaunch: false,
   deleteMode: 'trash',
   theme: 'light',
@@ -67,6 +71,23 @@ export function App() {
   const [quickDirs, setQuickDirs] = useState<QuickDirectory[]>([]);
   const [settings, setSettings] = useState<AppSettings>(FALLBACK_SETTINGS);
   const [analyzerTarget, setAnalyzerTarget] = useState<string>('');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    const width = sidebarCollapsed ? '68px' : '236px';
+    document.documentElement.style.setProperty('--sidebar-width', width);
+    try {
+      localStorage.setItem(SIDEBAR_COLLAPSED_KEY, sidebarCollapsed ? '1' : '0');
+    } catch {
+      // Ignore storage failures
+    }
+  }, [sidebarCollapsed]);
 
   const selectTab = useCallback((tab: NavTab) => {
     setActiveTab(tab);
@@ -154,12 +175,17 @@ export function App() {
   };
 
   return (
-    <div className="app-shell">
+    <div
+      className="app-shell"
+      style={{ '--sidebar-width': sidebarCollapsed ? '68px' : '236px' } as React.CSSProperties}
+    >
       <Sidebar
         activeTab={activeTab}
         onSelectTab={selectTab}
         snapshot={snapshot}
         isMac={isMac}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
       />
 
       <main className="main-area">

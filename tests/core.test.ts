@@ -40,6 +40,13 @@ import {
 } from '../electron/core/organizerService';
 import { DirectoryWatcherService } from '../electron/core/watcherService';
 import {
+  clampPetOpacity,
+  DEFAULT_SETTINGS,
+  PET_OPACITY_MAX,
+  PET_OPACITY_MIN,
+  SettingsStore,
+} from '../electron/core/settingsStore';
+import {
   getNetworkEnvironment,
   parseMacLsofOutput,
   parseMacScutilProxy,
@@ -765,6 +772,52 @@ describe('squarified disk treemap layout', () => {
         expect(separated).toBe(true);
       }
     }
+  });
+});
+
+describe('settings store pet opacity & snap-to-edge defaults/clamping', () => {
+  it('exposes defaults and clamps petOpacity into [0.45, 1.0]', () => {
+    expect(DEFAULT_SETTINGS.petOpacity).toBe(1);
+    expect(DEFAULT_SETTINGS.petSnapToEdge).toBe(true);
+
+    expect(clampPetOpacity(0.1)).toBe(PET_OPACITY_MIN);
+    expect(clampPetOpacity(-2)).toBe(PET_OPACITY_MIN);
+    expect(clampPetOpacity(1.5)).toBe(PET_OPACITY_MAX);
+    expect(clampPetOpacity(Number.NaN)).toBe(PET_OPACITY_MAX);
+    expect(clampPetOpacity('invalid')).toBe(PET_OPACITY_MAX);
+    expect(clampPetOpacity(0.75)).toBe(0.75);
+  });
+
+  it('normalizes and persists petOpacity and petSnapToEdge across load/save', async () => {
+    const store = new SettingsStore(tempRoot);
+
+    // Fresh store returns defaults
+    const initial = await store.load();
+    expect(initial.petOpacity).toBe(1);
+    expect(initial.petSnapToEdge).toBe(true);
+
+    // Out-of-range save values get clamped on save & reload
+    const savedLow = await store.save({
+      ...initial,
+      petOpacity: 0.12,
+      petSnapToEdge: false,
+    });
+    expect(savedLow.petOpacity).toBe(0.45);
+    expect(savedLow.petSnapToEdge).toBe(false);
+
+    const reloadedLow = await store.load();
+    expect(reloadedLow.petOpacity).toBe(0.45);
+    expect(reloadedLow.petSnapToEdge).toBe(false);
+
+    // Manually corrupted/out-of-range JSON on disk gets normalized on load
+    await fs.promises.writeFile(
+      path.join(tempRoot, 'settings.json'),
+      JSON.stringify({ petOpacity: 4.2, petSnapToEdge: 'nope' }),
+      'utf-8'
+    );
+    const reloadedHigh = await store.load();
+    expect(reloadedHigh.petOpacity).toBe(1);
+    expect(reloadedHigh.petSnapToEdge).toBe(true);
   });
 });
 

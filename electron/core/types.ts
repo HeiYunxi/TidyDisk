@@ -211,6 +211,13 @@ export interface AIProviderConfig {
   customPrompt?: string;
 }
 
+export interface AIConnectionTestResult {
+  ok: boolean;
+  latencyMs: number;
+  message: string;
+  modelCount?: number;
+}
+
 export interface OrganizeRuleConfig {
   targetDir: string;
   strategy: OrganizeStrategy;
@@ -297,6 +304,8 @@ export interface AppSettings {
   showDesktopPet: boolean;
   petSkin: PetSkin;
   petLocked: boolean;
+  petOpacity: number;
+  petSnapToEdge: boolean;
   petPosition?: { x: number; y: number };
   autoLaunch: boolean;
   deleteMode: DeleteMode;

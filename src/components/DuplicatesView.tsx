@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Copy,
@@ -16,9 +16,12 @@ import type {
   QuickDirectory,
 } from '../types/electron';
 import { formatBytes, formatDateTime, formatDurationMs } from '../utils/format';
+import { useFolderDrop } from '../hooks/useFolderDrop';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { FilePreviewModal } from './FilePreviewModal';
 import { FileThumbnail } from './FileThumbnail';
+import { FolderDropOverlay } from './FolderDropOverlay';
+import { useToast } from './ToastProvider';
 
 interface DuplicatesViewProps {
   quickDirs: QuickDirectory[];
@@ -31,6 +34,7 @@ export const DuplicatesView: React.FC<DuplicatesViewProps> = ({
   deleteMode,
   onCleaned,
 }) => {
+  const toast = useToast();
   const [targetPath, setTargetPath] = useState('');
   const [minSizeBytes, setMinSizeBytes] = useState(1024);
   const [scanning, setScanning] = useState(false);
@@ -47,23 +51,34 @@ export const DuplicatesView: React.FC<DuplicatesViewProps> = ({
     index: -1,
   });
 
-  const runScan = async (dirPath: string) => {
-    if (!dirPath) return;
-    setTargetPath(dirPath);
-    setScanning(true);
-    setFeedback(null);
-    try {
-      const res = await window.tidyApi.scanDuplicates(dirPath, {
-        minSizeBytes,
-        ignoreHidden: true,
-      });
-      setResult(res);
-      setSelectedDupPaths(new Set());
-      setSelectedEmptyDirs(new Set());
-    } finally {
-      setScanning(false);
-    }
-  };
+  const runScan = useCallback(
+    async (dirPath: string) => {
+      if (!dirPath) return;
+      setTargetPath(dirPath);
+      setScanning(true);
+      setFeedback(null);
+      try {
+        const res = await window.tidyApi.scanDuplicates(dirPath, {
+          minSizeBytes,
+          ignoreHidden: true,
+        });
+        setResult(res);
+        setSelectedDupPaths(new Set());
+        setSelectedEmptyDirs(new Set());
+      } finally {
+        setScanning(false);
+      }
+    },
+    [minSizeBytes]
+  );
+
+  const { isDragging, dropProps } = useFolderDrop({
+    disabled: scanning,
+    onDropFolder: (dir) => {
+      toast.info(`已载入目录，开始查重扫描：${dir}`);
+      void runScan(dir);
+    },
+  });
 
   const handleBrowse = async () => {
     const picked = await window.tidyApi.selectFolder(targetPath || undefined);
@@ -119,9 +134,9 @@ export const DuplicatesView: React.FC<DuplicatesViewProps> = ({
         deleteMode
       );
       setConfirmOpen(false);
-      setFeedback(
-        `已完成清理：共处理 ${execRes.deletedCount} 项，释放 ${formatBytes(execRes.freedBytes)}`
-      );
+      const summary = `已完成清理：共处理 ${execRes.deletedCount} 项，释放 ${formatBytes(execRes.freedBytes)}`;
+      setFeedback(summary);
+      toast.success(summary);
       onCleaned();
       if (targetPath) {
         await runScan(targetPath);
@@ -132,7 +147,12 @@ export const DuplicatesView: React.FC<DuplicatesViewProps> = ({
   };
 
   return (
-    <div className="stack-md">
+    <div className="stack-md drop-zone-container" {...dropProps}>
+      <FolderDropOverlay
+        visible={isDragging}
+        title="松开鼠标以载入目录 / 文件所在路径"
+        subtitle="拖入任意文件夹或文件，立即开始重复文件与空目录查重"
+      />
       {/* Picker Bar */}
       <div className="card stack-sm">
         <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>

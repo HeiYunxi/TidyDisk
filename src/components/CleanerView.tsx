@@ -36,6 +36,7 @@ import {
   RISK_META,
 } from '../utils/format';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
+import { useToast } from './ToastProvider';
 
 interface CleanerViewProps {
   deleteMode: DeleteMode;
@@ -66,6 +67,7 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
   onUpdateCleanerConfig,
   onCleaned,
 }) => {
+  const toast = useToast();
   const [subTab, setSubTab] = useState<'rules' | 'dev' | 'config'>('rules');
   const [scanning, setScanning] = useState(false);
   const [scanResult, setScanResult] = useState<CleanScanSummary | null>(null);
@@ -201,6 +203,13 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
       const res = await window.tidyApi.executeCleanup(selectedStats.paths, deleteMode);
       setLastResult(res);
       setConfirmOpen(false);
+      if (res.deletedCount > 0) {
+        toast.success(
+          `清理完成：已处理 ${res.deletedCount} 项，释放 ${formatBytes(res.freedBytes)}`
+        );
+      } else if (res.failed.length > 0) {
+        toast.warning(res.failed[0]?.error || '清理未能完成');
+      }
       onCleaned();
       // Re-scan current view to reflect newly freed space
       if (subTab === 'rules') {
@@ -217,6 +226,9 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
 
   const showNotice = (kind: 'success' | 'danger' | 'info', text: string) => {
     setConfigNotice({ kind, text });
+    if (kind === 'success') toast.success(text);
+    else if (kind === 'danger') toast.error(text);
+    else toast.info(text);
   };
 
   const saveConfig = async (

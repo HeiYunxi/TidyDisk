@@ -30,6 +30,18 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
     if (open) setAcknowledged(false);
   }, [open, mode]);
 
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) {
+        e.preventDefault();
+        onCancel();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, busy, onCancel]);
+
   if (!open) return null;
 
   const isPermanent = mode === 'permanent';

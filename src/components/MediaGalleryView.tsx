@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar,
   Check,
@@ -28,9 +28,12 @@ import type {
   MediaTypeFilter,
 } from '../types/electron';
 import { formatBytes, formatDateTime, formatDurationMs } from '../utils/format';
+import { useFolderDrop } from '../hooks/useFolderDrop';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { FilePreviewModal } from './FilePreviewModal';
 import { FileThumbnail } from './FileThumbnail';
+import { FolderDropOverlay } from './FolderDropOverlay';
+import { useToast } from './ToastProvider';
 
 interface MediaGalleryViewProps {
   deleteMode: DeleteMode;
@@ -70,6 +73,8 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
   deleteMode,
   onCleaned,
 }) => {
+  const toast = useToast();
+  const containerRef = useRef<HTMLDivElement>(null);
   const [scope, setScope] = useState<MediaScope>('common-all');
   const [customDir, setCustomDir] = useState('');
   const [scanning, setScanning] = useState(false);
@@ -176,11 +181,54 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
 
   const previewPaths = useMemo(() => filteredItems.map((i) => i.path), [filteredItems]);
 
-  const openLightbox = (item: MediaItem) => {
-    setInspectedItem(item);
-    const idx = previewPaths.indexOf(item.path);
-    if (idx >= 0) setPreviewIndex(idx);
-  };
+  const openLightbox = useCallback(
+    (item: MediaItem) => {
+      setInspectedItem(item);
+      const idx = previewPaths.indexOf(item.path);
+      if (idx >= 0) setPreviewIndex(idx);
+    },
+    [previewPaths]
+  );
+
+  // QuickLook style Spacebar preview for the currently inspected media item
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== ' ' || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (!inspectedItem || previewIndex >= 0 || pendingDeletePaths.length > 0) return;
+      if (!containerRef.current || containerRef.current.offsetParent === null) return;
+
+      const target = (e.target as HTMLElement | null) || (document.activeElement as HTMLElement | null);
+      if (target) {
+        const tag = target.tagName;
+        if (
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          tag === 'BUTTON' ||
+          tag === 'A' ||
+          target.isContentEditable
+        ) {
+          return;
+        }
+      }
+
+      e.preventDefault();
+      openLightbox(inspectedItem);
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [inspectedItem, previewIndex, pendingDeletePaths.length, openLightbox]);
+
+  const { isDragging, dropProps } = useFolderDrop({
+    disabled: scanning,
+    onDropFolder: (dir) => {
+      setCustomDir(dir);
+      setScope('custom');
+      toast.info(`已载入画廊扫描目录：${dir}`);
+      void runScan('custom', dir);
+    },
+  });
 
   const toggleCheck = (filePath: string) => {
     setCheckedPaths((prev) => {
@@ -208,9 +256,10 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
     try {
       await navigator.clipboard.writeText(targetPath);
       setCopiedPath(targetPath);
+      toast.success('已复制文件路径到剪贴板');
       setTimeout(() => setCopiedPath((prev) => (prev === targetPath ? null : prev)), 1800);
     } catch {
-      // Ignore
+      toast.error('复制路径失败');
     }
   };
 
@@ -218,10 +267,17 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
     if (pendingDeletePaths.length === 0) return;
     setDeleting(true);
     try {
-      await window.tidyApi.executeCleanup(
+      const execRes = await window.tidyApi.executeCleanup(
         pendingDeletePaths.map((p) => p.path),
         deleteMode
       );
+      if (execRes.deletedCount > 0) {
+        toast.success(
+          `已清理 ${execRes.deletedCount} 个媒体文件，释放 ${formatBytes(execRes.freedBytes)}`
+        );
+      } else if (execRes.failed.length > 0) {
+        toast.warning(execRes.failed[0]?.error || '清理失败');
+      }
       const removedSet = new Set(pendingDeletePaths.map((p) => p.path));
       setResult((prev) => {
         if (!prev) return prev;
@@ -432,7 +488,17 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
   );
 
   return (
-    <div className="stack-md" style={{ paddingBottom: inspectedItem ? 84 : 16 }}>
+    <div
+      ref={containerRef}
+      className="stack-md drop-zone-container"
+      style={{ paddingBottom: inspectedItem ? 84 : 16 }}
+      {...dropProps}
+    >
+      <FolderDropOverlay
+        visible={isDragging}
+        title="松开鼠标以载入目录 / 文件所在路径"
+        subtitle="拖入任意文件夹或文件，立即在画廊中扫描展示其中图片与视频"
+      />
       {/* Scope & Toolbar Card */}
       <div className="card stack-sm">
         <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>

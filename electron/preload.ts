@@ -1,5 +1,7 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type {
+  AIConnectionTestResult,
+  AIProviderConfig,
   ActiveConnectionsSnapshot,
   AnalysisResult,
   AppSettings,
@@ -72,7 +74,10 @@ export interface TidyApi {
   updateWatcherConfig: (config: WatchOrganizeConfig) => Promise<WatchStatus>;
   getSettings: () => Promise<AppSettings>;
   saveSettings: (settings: AppSettings) => Promise<AppSettings>;
+  testAiConnection: (config: AIProviderConfig) => Promise<AIConnectionTestResult>;
   selectFolder: (defaultPath?: string) => Promise<string | null>;
+  getPathForFile: (file: File) => string;
+  resolveDirectory: (targetPath: string) => Promise<string | null>;
   showItemInFolder: (targetPath: string) => Promise<void>;
   openPath: (targetPath: string) => Promise<string>;
   openMainWindow: (tab?: string) => Promise<void>;
@@ -80,6 +85,7 @@ export interface TidyApi {
   showPetContextMenu: () => Promise<void>;
   getPetPosition: () => Promise<{ x: number; y: number } | null>;
   setPetPosition: (x: number, y: number) => Promise<void>;
+  snapPetToEdge: () => Promise<{ x: number; y: number } | null>;
   onNavigate: (callback: (tab: string) => void) => () => void;
   onSettingsChanged: (callback: (settings: AppSettings) => void) => () => void;
   onWatcherStatus: (callback: (status: WatchStatus) => void) => () => void;
@@ -119,7 +125,18 @@ const tidyApi: TidyApi = {
   updateWatcherConfig: (config) => ipcRenderer.invoke('watcher:update', config),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: (settings) => ipcRenderer.invoke('settings:save', settings),
+  testAiConnection: (config) => ipcRenderer.invoke('ai:testConnection', config),
   selectFolder: (defaultPath) => ipcRenderer.invoke('dialog:selectFolder', defaultPath),
+  getPathForFile: (file) => {
+    try {
+      const resolved = webUtils.getPathForFile(file);
+      if (resolved) return resolved;
+    } catch {
+      // Fallback for legacy environments
+    }
+    return (file as File & { path?: string }).path || '';
+  },
+  resolveDirectory: (targetPath) => ipcRenderer.invoke('fs:resolveDirectory', targetPath),
   showItemInFolder: (targetPath) => ipcRenderer.invoke('shell:showInFolder', targetPath),
   openPath: (targetPath) => ipcRenderer.invoke('shell:openPath', targetPath),
   openMainWindow: (tab) => ipcRenderer.invoke('pet:openMain', tab),
@@ -127,6 +144,7 @@ const tidyApi: TidyApi = {
   showPetContextMenu: () => ipcRenderer.invoke('pet:contextMenu'),
   getPetPosition: () => ipcRenderer.invoke('pet:getPosition'),
   setPetPosition: (x, y) => ipcRenderer.invoke('pet:setPosition', x, y),
+  snapPetToEdge: () => ipcRenderer.invoke('pet:snapToEdge'),
   onNavigate: (callback) => {
     const handler = (_event: Electron.IpcRendererEvent, tab: string) => callback(tab);
     ipcRenderer.on('app:navigate', handler);

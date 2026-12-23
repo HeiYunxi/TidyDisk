@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
+  Copy,
   ExternalLink,
   FileText,
   FolderOpen,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { DeleteMode, FilePreviewInfo } from '../types/electron';
 import { formatBytes, formatDateTime } from '../utils/format';
+import { useToast } from './ToastProvider';
 
 interface FilePreviewModalProps {
   /** Ordered list of previewable file paths for Left/Right keyboard navigation */
@@ -33,6 +35,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
   onClose,
   onRequestDelete,
 }) => {
+  const toast = useToast();
   const isOpen = currentIndex >= 0 && currentIndex < paths.length;
   const targetPath = isOpen ? paths[currentIndex] : '';
 
@@ -40,6 +43,16 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
   const [info, setInfo] = useState<FilePreviewInfo | null>(null);
   const [zoomed, setZoomed] = useState(false);
   const [mediaError, setMediaError] = useState(false);
+
+  const handleCopyPath = async () => {
+    if (!targetPath) return;
+    try {
+      await navigator.clipboard.writeText(targetPath);
+      toast.success('已复制文件路径到剪贴板');
+    } catch {
+      toast.error('复制文件路径失败');
+    }
+  };
 
   useEffect(() => {
     if (!isOpen || !targetPath) return;
@@ -154,6 +167,14 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
             </button>
             <button
               className="btn btn-sm"
+              title="复制完整文件路径"
+              onClick={() => void handleCopyPath()}
+            >
+              <Copy size={14} />
+              复制路径
+            </button>
+            <button
+              className="btn btn-sm"
               title="在访达 / 资源管理器中显示"
               onClick={() => void window.tidyApi.showItemInFolder(targetPath)}
             >
@@ -179,29 +200,26 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
           </div>
         </div>
 
-        {/* Preview Stage */}
+        {/* Preview Stage Container (keeps absolute prev/next arrows pinned inside modal) */}
         <div
           style={{
             flex: 1,
             position: 'relative',
-            overflow: 'auto',
+            minHeight: 0,
             display: 'flex',
-            alignItems: zoomed ? 'flex-start' : 'center',
-            justifyContent: zoomed ? 'flex-start' : 'center',
             background:
               info?.kind === 'text' ? 'var(--bg-app)' : 'rgba(15, 23, 42, 0.92)',
-            padding: info?.kind === 'pdf' ? 0 : 18,
           }}
         >
-          {/* Prev / Next Floating Arrows */}
+          {/* Prev / Next Arrows anchored inside the modal stage */}
           {hasPrev && (
             <button
               className="btn btn-icon"
               title="上一个 (←)"
               onClick={() => onChangeIndex(currentIndex - 1)}
               style={{
-                position: 'fixed',
-                left: 36,
+                position: 'absolute',
+                left: 14,
                 top: '50%',
                 transform: 'translateY(-50%)',
                 width: 40,
@@ -222,8 +240,8 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
               title="下一个 (→)"
               onClick={() => onChangeIndex(currentIndex + 1)}
               style={{
-                position: 'fixed',
-                right: 36,
+                position: 'absolute',
+                right: 14,
                 top: '50%',
                 transform: 'translateY(-50%)',
                 width: 40,
@@ -238,6 +256,17 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
               <ChevronRight size={20} />
             </button>
           )}
+
+          <div
+            style={{
+              flex: 1,
+              overflow: 'auto',
+              display: 'flex',
+              alignItems: zoomed ? 'flex-start' : 'center',
+              justifyContent: zoomed ? 'flex-start' : 'center',
+              padding: info?.kind === 'pdf' ? 0 : 18,
+            }}
+          >
 
           {loading && (
             <div style={{ color: '#e2e8f0', textAlign: 'center' }} className="stack-sm">
@@ -365,6 +394,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
               </button>
             </div>
           )}
+          </div>
         </div>
       </div>
     </div>

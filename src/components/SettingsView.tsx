@@ -1,6 +1,25 @@
-import React, { useEffect, useState } from 'react';
-import { Bot, CheckCircle2, Moon, Save, Shield, Sun, Terminal } from 'lucide-react';
-import type { AppSettings } from '../types/electron';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Bot,
+  CheckCircle2,
+  Database,
+  Moon,
+  PlugZap,
+  RefreshCw,
+  Save,
+  Shield,
+  Sun,
+  Terminal,
+  Trash2,
+  XCircle,
+} from 'lucide-react';
+import type {
+  AIConnectionTestResult,
+  AppSettings,
+  ThumbnailCacheStats,
+} from '../types/electron';
+import { formatBytes } from '../utils/format';
+import { useToast } from './ToastProvider';
 
 interface SettingsViewProps {
   settings: AppSettings;
@@ -31,41 +50,141 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   isMac,
   onSave,
 }) => {
+  const toast = useToast();
   const [draft, setDraft] = useState<AppSettings>(settings);
-  const [saving, setSaving] = useState(false);
-  const [savedToast, setSavedToast] = useState(false);
+  const [savingAi, setSavingAi] = useState(false);
+  const [testingAi, setTestingAi] = useState(false);
+  const [aiTestResult, setAiTestResult] = useState<AIConnectionTestResult | null>(null);
+
+  const [cacheStats, setCacheStats] = useState<ThumbnailCacheStats | null>(null);
+  const [loadingCache, setLoadingCache] = useState(false);
+  const [clearingCache, setClearingCache] = useState(false);
+
+  const opacityTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setDraft(settings);
   }, [settings]);
 
-  const handleSave = async () => {
-    setSaving(true);
+  useEffect(() => {
+    return () => {
+      if (opacityTimerRef.current) {
+        clearTimeout(opacityTimerRef.current);
+      }
+    };
+  }, []);
+
+  const loadCacheStats = useCallback(async () => {
+    setLoadingCache(true);
     try {
-      await onSave(draft);
-      setSavedToast(true);
-      setTimeout(() => setSavedToast(false), 2500);
+      const stats = await window.tidyApi.getThumbnailCacheStats();
+      setCacheStats(stats);
+    } catch {
+      // Ignore transient errors
     } finally {
-      setSaving(false);
+      setLoadingCache(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadCacheStats();
+  }, [loadCacheStats]);
+
+  const saveImmediate = async (next: AppSettings, toastMsg?: string) => {
+    setDraft(next);
+    try {
+      await onSave(next);
+      if (toastMsg) {
+        toast.success(toastMsg);
+      }
+    } catch (err) {
+      toast.error(`保存设置失败：${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
+  const handleOpacityChange = (value: number) => {
+    const clamped = Math.min(1, Math.max(0.45, Math.round(value * 100) / 100));
+    const next: AppSettings = { ...draft, petOpacity: clamped };
+    setDraft(next);
+    if (opacityTimerRef.current) clearTimeout(opacityTimerRef.current);
+    opacityTimerRef.current = setTimeout(() => {
+      void onSave(next);
+    }, 120);
+  };
+
+  const handleOpacityCommit = () => {
+    if (opacityTimerRef.current) {
+      clearTimeout(opacityTimerRef.current);
+      opacityTimerRef.current = null;
+    }
+    void saveImmediate(draft, `桌宠透明度已调整为 ${Math.round((draft.petOpacity ?? 1) * 100)}%`);
+  };
+
+  const handleSaveAiConfig = async () => {
+    setSavingAi(true);
+    try {
+      await onSave(draft);
+      toast.success('AI 接口配置已保存');
+    } catch (err) {
+      toast.error(`保存 AI 配置失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSavingAi(false);
+    }
+  };
+
+  const handleTestAiConnection = async () => {
+    setTestingAi(true);
+    setAiTestResult(null);
+    try {
+      const res = await window.tidyApi.testAiConnection(draft.aiConfig);
+      setAiTestResult(res);
+      if (res.ok) {
+        toast.success(res.message);
+      } else {
+        toast.error(res.message);
+      }
+    } catch (err) {
+      const msg = `测试连接出错：${err instanceof Error ? err.message : String(err)}`;
+      setAiTestResult({ ok: false, latencyMs: 0, message: msg });
+      toast.error(msg);
+    } finally {
+      setTestingAi(false);
+    }
+  };
+
+  const handleClearThumbnailCache = async () => {
+    setClearingCache(true);
+    try {
+      const res = await window.tidyApi.clearThumbnailCache();
+      await loadCacheStats();
+      if (res.removedFiles > 0) {
+        toast.success(
+          `已清空缩略图缓存：移除 ${res.removedFiles} 个文件，释放 ${formatBytes(res.freedBytes)}`
+        );
+      } else {
+        toast.info('缩略图缓存当前为空，无需清理');
+      }
+    } catch (err) {
+      toast.error(`清空缓存失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setClearingCache(false);
+    }
+  };
+
+  const petOpacityPct = Math.round((draft.petOpacity ?? 1) * 100);
+
   return (
     <div className="stack-md" style={{ maxWidth: 820 }}>
-      {savedToast && (
-        <div className="banner banner-success">
-          <div className="row">
-            <CheckCircle2 size={16} />
-            <span>设置已保存并立即生效</span>
-          </div>
-        </div>
-      )}
-
-      {/* General & Tray Settings */}
+      {/* General, Desktop Pet & Tray Settings */}
       <div className="card stack-md">
-        <div className="card-title">
-          <Terminal size={17} color="var(--accent)" />
-          托盘、外观与运行行为
+        <div className="row-between">
+          <div className="card-title">
+            <Terminal size={17} color="var(--accent)" />
+            托盘、桌宠与运行行为
+          </div>
+          <span className="muted" style={{ fontSize: 12 }}>
+            开关与选项即时生效
+          </span>
         </div>
 
         <div className="row-between">
@@ -77,9 +196,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
           <button
             className={`switch ${draft.showDesktopPet ? 'on' : ''}`}
-            onClick={() =>
-              setDraft({ ...draft, showDesktopPet: !draft.showDesktopPet })
-            }
+            onClick={() => {
+              const nextVal = !draft.showDesktopPet;
+              void saveImmediate(
+                { ...draft, showDesktopPet: nextVal },
+                nextVal ? '已开启桌面悬浮监控桌宠' : '已隐藏桌面悬浮监控桌宠'
+              );
+            }}
           />
         </div>
 
@@ -87,29 +210,83 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div>
             <div style={{ fontWeight: 600 }}>桌宠外观皮肤</div>
             <div className="muted" style={{ fontSize: 12.5 }}>
-              也可直接右键点击桌宠快速切换皮肤
+              也可直接右键点击桌宠快速切换皮肤，窗口尺寸会随皮肤自动适配
             </div>
           </div>
           <div className="pill-tabs">
             <button
               className={`pill-tab ${draft.petSkin === 'cat' ? 'active' : ''}`}
-              onClick={() => setDraft({ ...draft, petSkin: 'cat' })}
+              onClick={() =>
+                void saveImmediate({ ...draft, petSkin: 'cat' }, '桌宠已切换为「小猫盘灵」')
+              }
             >
               小猫盘灵
             </button>
             <button
               className={`pill-tab ${draft.petSkin === 'orb' ? 'active' : ''}`}
-              onClick={() => setDraft({ ...draft, petSkin: 'orb' })}
+              onClick={() =>
+                void saveImmediate({ ...draft, petSkin: 'orb' }, '桌宠已切换为「能量光球」')
+              }
             >
               能量光球
             </button>
             <button
               className={`pill-tab ${draft.petSkin === 'pill' ? 'active' : ''}`}
-              onClick={() => setDraft({ ...draft, petSkin: 'pill' })}
+              onClick={() =>
+                void saveImmediate({ ...draft, petSkin: 'pill' }, '桌宠已切换为「极简胶囊」')
+              }
             >
               极简胶囊
             </button>
           </div>
+        </div>
+
+        <div className="row-between">
+          <div>
+            <div style={{ fontWeight: 600 }}>桌宠透明度</div>
+            <div className="muted" style={{ fontSize: 12.5 }}>
+              调整桌宠在桌面的可见度（45%–100%），鼠标悬停时会自动提高清晰度
+            </div>
+          </div>
+          <div className="row" style={{ gap: 10, minWidth: 200 }}>
+            <input
+              type="range"
+              className="range-slider"
+              min={45}
+              max={100}
+              step={1}
+              value={petOpacityPct}
+              onChange={(e) => handleOpacityChange(Number(e.target.value) / 100)}
+              onPointerUp={handleOpacityCommit}
+              onKeyUp={handleOpacityCommit}
+              style={{ flex: 1 }}
+            />
+            <span
+              className="mono"
+              style={{ width: 42, textAlign: 'right', fontWeight: 600, fontSize: 12.5 }}
+            >
+              {petOpacityPct}%
+            </span>
+          </div>
+        </div>
+
+        <div className="row-between">
+          <div>
+            <div style={{ fontWeight: 600 }}>靠边自动吸附</div>
+            <div className="muted" style={{ fontSize: 12.5 }}>
+              拖动桌宠靠近屏幕四周边缘时自动吸附对齐，并防止移出屏幕可视区域
+            </div>
+          </div>
+          <button
+            className={`switch ${draft.petSnapToEdge ? 'on' : ''}`}
+            onClick={() => {
+              const nextVal = !draft.petSnapToEdge;
+              void saveImmediate(
+                { ...draft, petSnapToEdge: nextVal },
+                nextVal ? '已开启桌宠靠边自动吸附' : '已关闭桌宠靠边自动吸附'
+              );
+            }}
+          />
         </div>
 
         <div className="row-between">
@@ -121,7 +298,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
           <button
             className={`switch ${draft.petLocked ? 'on' : ''}`}
-            onClick={() => setDraft({ ...draft, petLocked: !draft.petLocked })}
+            onClick={() => {
+              const nextVal = !draft.petLocked;
+              void saveImmediate(
+                { ...draft, petLocked: nextVal },
+                nextVal ? '已锁定桌宠位置' : '已解锁桌宠位置'
+              );
+            }}
           />
         </div>
 
@@ -134,9 +317,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
           <button
             className={`switch ${draft.autoLaunch ? 'on' : ''}`}
-            onClick={() =>
-              setDraft({ ...draft, autoLaunch: !draft.autoLaunch })
-            }
+            onClick={() => {
+              const nextVal = !draft.autoLaunch;
+              void saveImmediate(
+                { ...draft, autoLaunch: nextVal },
+                nextVal ? '已开启开机自动启动' : '已关闭开机自动启动'
+              );
+            }}
           />
         </div>
 
@@ -149,9 +336,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
           <button
             className={`switch ${draft.minimizeToTray ? 'on' : ''}`}
-            onClick={() =>
-              setDraft({ ...draft, minimizeToTray: !draft.minimizeToTray })
-            }
+            onClick={() => {
+              const nextVal = !draft.minimizeToTray;
+              void saveImmediate(
+                { ...draft, minimizeToTray: nextVal },
+                nextVal ? '关闭窗口时将最小化到托盘' : '关闭窗口时将直接退出应用'
+              );
+            }}
           />
         </div>
 
@@ -160,14 +351,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div>
               <div style={{ fontWeight: 600 }}>macOS 顶部菜单栏实时显示内存占用 %</div>
               <div className="muted" style={{ fontSize: 12.5 }}>
-                在顶部状态栏图标旁展示当前内存百分比（每 5 秒刷新一次）
+                在顶部状态栏图标旁展示当前内存百分比
               </div>
             </div>
             <button
               className={`switch ${draft.showTrayStats ? 'on' : ''}`}
-              onClick={() =>
-                setDraft({ ...draft, showTrayStats: !draft.showTrayStats })
-              }
+              onClick={() => {
+                const nextVal = !draft.showTrayStats;
+                void saveImmediate(
+                  { ...draft, showTrayStats: nextVal },
+                  nextVal ? '已在菜单栏显示内存百分比' : '已隐藏菜单栏内存百分比'
+                );
+              }}
             />
           </div>
         )}
@@ -182,7 +377,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="pill-tabs">
             <button
               className={`pill-tab ${draft.theme === 'light' ? 'active' : ''}`}
-              onClick={() => setDraft({ ...draft, theme: 'light' })}
+              onClick={() =>
+                void saveImmediate({ ...draft, theme: 'light' }, '已切换为明亮主题')
+              }
             >
               <span className="row" style={{ gap: 5 }}>
                 <Sun size={13} /> 明亮
@@ -190,7 +387,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </button>
             <button
               className={`pill-tab ${draft.theme === 'dark' ? 'active' : ''}`}
-              onClick={() => setDraft({ ...draft, theme: 'dark' })}
+              onClick={() =>
+                void saveImmediate({ ...draft, theme: 'dark' }, '已切换为深色主题')
+              }
             >
               <span className="row" style={{ gap: 5 }}>
                 <Moon size={13} /> 深色
@@ -217,17 +416,72 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="pill-tabs">
             <button
               className={`pill-tab ${draft.deleteMode === 'trash' ? 'active' : ''}`}
-              onClick={() => setDraft({ ...draft, deleteMode: 'trash' })}
+              onClick={() =>
+                void saveImmediate(
+                  { ...draft, deleteMode: 'trash' },
+                  '已切换为废纸篓安全模式'
+                )
+              }
             >
               移入废纸篓（推荐）
             </button>
             <button
               className={`pill-tab ${draft.deleteMode === 'permanent' ? 'active' : ''}`}
-              onClick={() => setDraft({ ...draft, deleteMode: 'permanent' })}
+              onClick={() =>
+                void saveImmediate(
+                  { ...draft, deleteMode: 'permanent' },
+                  '已切换为彻底删除模式（清理前将强制二次确认）'
+                )
+              }
             >
               彻底删除
             </button>
           </div>
+        </div>
+      </div>
+
+      {/* Thumbnail Cache Management */}
+      <div className="card stack-md">
+        <div className="row-between">
+          <div className="card-title">
+            <Database size={17} color="#0ea5e9" />
+            缩略图缓存管理
+          </div>
+          <button
+            className="btn btn-sm btn-ghost"
+            onClick={() => void loadCacheStats()}
+            disabled={loadingCache}
+            title="刷新缓存统计"
+          >
+            <RefreshCw size={13} className={loadingCache ? 'spin' : ''} />
+            刷新
+          </button>
+        </div>
+
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 12 }}>
+          <div>
+            <div style={{ fontWeight: 600 }}>
+              已缓存{' '}
+              <span className="mono">
+                {cacheStats ? cacheStats.fileCount.toLocaleString() : '--'}
+              </span>{' '}
+              个缩略图与预览文件 · 占用{' '}
+              <span className="mono">
+                {cacheStats ? formatBytes(cacheStats.totalBytes) : '--'}
+              </span>
+            </div>
+            <div className="muted" style={{ fontSize: 12.5 }}>
+              用于加速画廊、快速查找及 HEIC/视频/PDF 缩略图加载，清空后会在下次浏览时按需重新生成
+            </div>
+          </div>
+          <button
+            className="btn btn-sm"
+            onClick={() => void handleClearThumbnailCache()}
+            disabled={clearingCache || (cacheStats !== null && cacheStats.fileCount === 0)}
+          >
+            <Trash2 size={14} />
+            {clearingCache ? '清空中...' : '清空缩略图缓存'}
+          </button>
         </div>
       </div>
 
@@ -240,12 +494,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
           <button
             className={`switch ${draft.aiConfig.enabled ? 'on' : ''}`}
-            onClick={() =>
-              setDraft({
-                ...draft,
-                aiConfig: { ...draft.aiConfig, enabled: !draft.aiConfig.enabled },
-              })
-            }
+            onClick={() => {
+              const nextEnabled = !draft.aiConfig.enabled;
+              void saveImmediate(
+                {
+                  ...draft,
+                  aiConfig: { ...draft.aiConfig, enabled: nextEnabled },
+                },
+                nextEnabled ? '已启用 AI 智能整理接口' : '已停用 AI 智能整理接口'
+              );
+            }}
           />
         </div>
 
@@ -264,7 +522,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <button
               key={preset.name}
               className="btn btn-sm"
-              onClick={() =>
+              onClick={() => {
+                setAiTestResult(null);
                 setDraft({
                   ...draft,
                   aiConfig: {
@@ -273,8 +532,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     baseUrl: preset.baseUrl,
                     model: preset.model,
                   },
-                })
-              }
+                });
+              }}
             >
               {preset.name}
             </button>
@@ -287,12 +546,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <input
               className="input mono"
               value={draft.aiConfig.baseUrl}
-              onChange={(e) =>
+              onChange={(e) => {
+                setAiTestResult(null);
                 setDraft({
                   ...draft,
                   aiConfig: { ...draft.aiConfig, baseUrl: e.target.value },
-                })
-              }
+                });
+              }}
               placeholder="https://api.openai.com/v1"
             />
           </div>
@@ -302,12 +562,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <input
               className="input mono"
               value={draft.aiConfig.model}
-              onChange={(e) =>
+              onChange={(e) => {
+                setAiTestResult(null);
                 setDraft({
                   ...draft,
                   aiConfig: { ...draft.aiConfig, model: e.target.value },
-                })
-              }
+                });
+              }}
               placeholder="gpt-4o-mini / qwen2.5:7b"
             />
           </div>
@@ -321,12 +582,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             type="password"
             className="input mono"
             value={draft.aiConfig.apiKey}
-            onChange={(e) =>
+            onChange={(e) => {
+              setAiTestResult(null);
               setDraft({
                 ...draft,
                 aiConfig: { ...draft.aiConfig, apiKey: e.target.value },
-              })
-            }
+              });
+            }}
             placeholder="sk-..."
           />
         </div>
@@ -347,13 +609,34 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             placeholder="例如：把发票、账单类 PDF 单独放到「财务票据」目录，不要修改原始文件名"
           />
         </div>
-      </div>
 
-      <div className="row" style={{ justifyContent: 'flex-end' }}>
-        <button className="btn btn-primary" onClick={handleSave} disabled={saving}>
-          <Save size={15} />
-          {saving ? '保存中...' : '保存全部设置'}
-        </button>
+        {aiTestResult && (
+          <div className={`banner ${aiTestResult.ok ? 'banner-success' : 'banner-danger'}`}>
+            <div className="row" style={{ gap: 8 }}>
+              {aiTestResult.ok ? <CheckCircle2 size={16} /> : <XCircle size={16} />}
+              <span>{aiTestResult.message}</span>
+            </div>
+          </div>
+        )}
+
+        <div className="row" style={{ justifyContent: 'flex-end' }}>
+          <button
+            className="btn"
+            onClick={() => void handleTestAiConnection()}
+            disabled={testingAi || !draft.aiConfig.baseUrl.trim()}
+          >
+            {testingAi ? <RefreshCw size={15} className="spin" /> : <PlugZap size={15} />}
+            {testingAi ? '正在测试...' : '测试连接'}
+          </button>
+          <button
+            className="btn btn-primary"
+            onClick={() => void handleSaveAiConfig()}
+            disabled={savingAi}
+          >
+            <Save size={15} />
+            {savingAi ? '保存中...' : '保存 AI 配置'}
+          </button>
+        </div>
       </div>
     </div>
   );
