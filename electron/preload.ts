@@ -1,0 +1,73 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import type {
+  AnalysisResult,
+  AppSettings,
+  CleanExecutionResult,
+  CleanScanSummary,
+  DeleteMode,
+  DevJunkProjectItem,
+  DuplicateScanResult,
+  OrganizeApplyResult,
+  OrganizeHistoryBatch,
+  OrganizePlan,
+  OrganizeRuleConfig,
+  OrganizeUndoResult,
+  QuickDirectory,
+  SystemSnapshot,
+} from './core/types';
+
+export interface TidyApi {
+  platform: NodeJS.Platform;
+  getSystemSnapshot: () => Promise<SystemSnapshot>;
+  getQuickDirectories: () => Promise<QuickDirectory[]>;
+  scanCleanable: () => Promise<CleanScanSummary>;
+  scanDevJunk: (rootDir: string) => Promise<DevJunkProjectItem[]>;
+  executeCleanup: (paths: string[], mode: DeleteMode) => Promise<CleanExecutionResult>;
+  analyzeDirectory: (rootPath: string) => Promise<AnalysisResult>;
+  scanDuplicates: (
+    rootPath: string,
+    options?: { minSizeBytes?: number; ignoreHidden?: boolean }
+  ) => Promise<DuplicateScanResult>;
+  createOrganizePlan: (config: OrganizeRuleConfig) => Promise<OrganizePlan>;
+  applyOrganizePlan: (
+    plan: OrganizePlan,
+    selectedIds: string[] | null
+  ) => Promise<OrganizeApplyResult>;
+  getOrganizeHistory: () => Promise<OrganizeHistoryBatch[]>;
+  undoOrganizeBatch: (batchId: string) => Promise<OrganizeUndoResult>;
+  getSettings: () => Promise<AppSettings>;
+  saveSettings: (settings: AppSettings) => Promise<AppSettings>;
+  selectFolder: (defaultPath?: string) => Promise<string | null>;
+  showItemInFolder: (targetPath: string) => Promise<void>;
+  openPath: (targetPath: string) => Promise<string>;
+  onNavigate: (callback: (tab: string) => void) => () => void;
+}
+
+const tidyApi: TidyApi = {
+  platform: process.platform,
+  getSystemSnapshot: () => ipcRenderer.invoke('system:snapshot'),
+  getQuickDirectories: () => ipcRenderer.invoke('system:quickDirs'),
+  scanCleanable: () => ipcRenderer.invoke('cleaner:scan'),
+  scanDevJunk: (rootDir) => ipcRenderer.invoke('cleaner:scanDevJunk', rootDir),
+  executeCleanup: (paths, mode) => ipcRenderer.invoke('cleaner:execute', paths, mode),
+  analyzeDirectory: (rootPath) => ipcRenderer.invoke('analyzer:scan', rootPath),
+  scanDuplicates: (rootPath, options) =>
+    ipcRenderer.invoke('duplicates:scan', rootPath, options),
+  createOrganizePlan: (config) => ipcRenderer.invoke('organizer:plan', config),
+  applyOrganizePlan: (plan, selectedIds) =>
+    ipcRenderer.invoke('organizer:apply', plan, selectedIds),
+  getOrganizeHistory: () => ipcRenderer.invoke('organizer:history'),
+  undoOrganizeBatch: (batchId) => ipcRenderer.invoke('organizer:undo', batchId),
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  saveSettings: (settings) => ipcRenderer.invoke('settings:save', settings),
+  selectFolder: (defaultPath) => ipcRenderer.invoke('dialog:selectFolder', defaultPath),
+  showItemInFolder: (targetPath) => ipcRenderer.invoke('shell:showInFolder', targetPath),
+  openPath: (targetPath) => ipcRenderer.invoke('shell:openPath', targetPath),
+  onNavigate: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, tab: string) => callback(tab);
+    ipcRenderer.on('app:navigate', handler);
+    return () => ipcRenderer.removeListener('app:navigate', handler);
+  },
+};
+
+contextBridge.exposeInMainWorld('tidyApi', tidyApi);

@@ -1,0 +1,272 @@
+export type PlatformType = 'darwin' | 'win32' | 'linux';
+
+export type DeleteMode = 'trash' | 'permanent';
+
+export type RiskLevel = 'safe' | 'moderate' | 'caution';
+
+export type CleanerCategory =
+  | 'system'
+  | 'browser'
+  | 'developer'
+  | 'downloads'
+  | 'logs';
+
+export interface MemoryStats {
+  total: number;
+  used: number;
+  free: number;
+  available: number;
+  usagePercent: number;
+  // Detailed breakdown (especially accurate on macOS via vm_stat)
+  active?: number;
+  wired?: number;
+  compressed?: number;
+  cached?: number;
+}
+
+export interface CpuStats {
+  model: string;
+  cores: number;
+  usagePercent: number;
+  loadAvg: number[];
+}
+
+export interface DiskVolume {
+  mount: string;
+  label: string;
+  total: number;
+  used: number;
+  free: number;
+  usagePercent: number;
+  isSystem: boolean;
+}
+
+export interface SystemSnapshot {
+  platform: PlatformType;
+  hostname: string;
+  osRelease: string;
+  arch: string;
+  uptimeSeconds: number;
+  cpu: CpuStats;
+  memory: MemoryStats;
+  disks: DiskVolume[];
+  timestamp: number;
+}
+
+export interface CleanerRule {
+  id: string;
+  name: string;
+  description: string;
+  category: CleanerCategory;
+  risk: RiskLevel;
+  platforms: PlatformType[];
+  /** Paths relative to home or env-expanded absolute paths */
+  paths: string[];
+  /** If true, clean children inside the directory instead of removing the root directory itself */
+  cleanContentsOnly?: boolean;
+  /** Optional file extensions filter (e.g. ['.dmg', '.exe']) */
+  extensions?: string[];
+  /** Only match items older than N days */
+  olderThanDays?: number;
+}
+
+export interface CleanableEntry {
+  path: string;
+  name: string;
+  size: number;
+  isDirectory: boolean;
+  modifiedAt: number;
+}
+
+export interface CleanableRuleResult {
+  ruleId: string;
+  name: string;
+  description: string;
+  category: CleanerCategory;
+  risk: RiskLevel;
+  totalSize: number;
+  itemCount: number;
+  entries: CleanableEntry[];
+  matchedRoots: string[];
+}
+
+export interface CleanScanSummary {
+  totalSize: number;
+  totalItems: number;
+  rules: CleanableRuleResult[];
+  scannedAt: number;
+  durationMs: number;
+}
+
+export interface CleanExecutionResult {
+  mode: DeleteMode;
+  freedBytes: number;
+  deletedCount: number;
+  failed: Array<{ path: string; error: string }>;
+  timestamp: number;
+}
+
+export interface DevJunkProjectItem {
+  id: string;
+  projectName: string;
+  kind: 'node_modules' | '.next' | 'dist' | 'build' | 'target' | '__pycache__' | '.venv' | '.gradle';
+  path: string;
+  size: number;
+  modifiedAt: number;
+}
+
+export interface FileNode {
+  name: string;
+  path: string;
+  size: number;
+  isDirectory: boolean;
+  extension: string;
+  category: FileCategory;
+  modifiedAt: number;
+  itemCount: number;
+  children?: FileNode[];
+}
+
+export type FileCategory =
+  | 'images'
+  | 'videos'
+  | 'audio'
+  | 'documents'
+  | 'archives'
+  | 'installers'
+  | 'code'
+  | 'design'
+  | 'other';
+
+export interface CategoryStat {
+  category: FileCategory;
+  label: string;
+  size: number;
+  count: number;
+  percent: number;
+}
+
+export interface AnalysisResult {
+  rootPath: string;
+  totalSize: number;
+  totalFiles: number;
+  totalFolders: number;
+  tree: FileNode;
+  topLargeFiles: FileNode[];
+  categories: CategoryStat[];
+  durationMs: number;
+  truncated?: boolean;
+}
+
+export interface DuplicateFileEntry {
+  path: string;
+  name: string;
+  dir: string;
+  size: number;
+  modifiedAt: number;
+}
+
+export interface DuplicateGroup {
+  hash: string;
+  size: number;
+  wastedBytes: number;
+  files: DuplicateFileEntry[];
+}
+
+export interface DuplicateScanResult {
+  rootPath: string;
+  totalGroups: number;
+  totalDuplicateFiles: number;
+  totalWastedBytes: number;
+  groups: DuplicateGroup[];
+  emptyFolders: string[];
+  scannedFiles: number;
+  durationMs: number;
+}
+
+export type OrganizeStrategy = 'by-type' | 'by-date' | 'by-type-date' | 'ai-smart';
+
+export interface AIProviderConfig {
+  enabled: boolean;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  customPrompt?: string;
+}
+
+export interface OrganizeRuleConfig {
+  targetDir: string;
+  strategy: OrganizeStrategy;
+  dateFormat: 'YYYY' | 'YYYY-MM';
+  ignoreHidden: boolean;
+  skipActiveDownloads: boolean;
+  includeSubfolders: boolean;
+  customMappings?: Record<string, string>; // ext -> folderName
+  aiConfig?: AIProviderConfig;
+}
+
+export interface OrganizeMoveItem {
+  id: string;
+  sourcePath: string;
+  targetPath: string;
+  fileName: string;
+  newFileName: string;
+  categoryFolder: string;
+  size: number;
+  reason: string;
+  conflictResolved?: boolean;
+}
+
+export interface OrganizePlan {
+  planId: string;
+  targetDir: string;
+  strategy: OrganizeStrategy;
+  moves: OrganizeMoveItem[];
+  skippedCount: number;
+  categorySummary: Record<string, number>;
+  usedAI: boolean;
+  aiNote?: string;
+  createdAt: number;
+}
+
+export interface OrganizeHistoryBatch {
+  batchId: string;
+  targetDir: string;
+  strategy: OrganizeStrategy;
+  timestamp: number;
+  undone: boolean;
+  moves: Array<{
+    from: string;
+    to: string;
+    size: number;
+  }>;
+  createdDirs: string[];
+}
+
+export interface OrganizeApplyResult {
+  batchId: string;
+  movedCount: number;
+  failed: Array<{ from: string; to: string; error: string }>;
+}
+
+export interface OrganizeUndoResult {
+  batchId: string;
+  restoredCount: number;
+  removedEmptyDirs: number;
+  failed: Array<{ from: string; to: string; error: string }>;
+}
+
+export interface AppSettings {
+  minimizeToTray: boolean;
+  showTrayStats: boolean;
+  deleteMode: DeleteMode;
+  theme: 'light' | 'dark' | 'system';
+  aiConfig: AIProviderConfig;
+}
+
+export interface QuickDirectory {
+  id: string;
+  label: string;
+  path: string;
+  exists: boolean;
+}

@@ -1,0 +1,219 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { expandPath, isProtectedPath } from '../electron/core/platform';
+import { getSystemSnapshot, parseMacVmStat } from '../electron/core/systemMonitor';
+import {
+  executeCleanup,
+  scanDevJunkInDirectory,
+  scanSingleRule,
+} from '../electron/core/cleanerService';
+import { analyzeDirectory } from '../electron/core/analyzerService';
+import { scanDuplicatesAndEmptyFolders } from '../electron/core/duplicateService';
+import {
+  applyOrganizePlan,
+  createOrganizePlan,
+  OrganizeHistoryStore,
+  undoOrganizeBatch,
+} from '../electron/core/organizerService';
+
+let tempRoot: string;
+
+beforeEach(async () => {
+  tempRoot = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'tidydisk-test-'));
+});
+
+afterEach(async () => {
+  await fs.promises.rm(tempRoot, { recursive: true, force: true });
+});
+
+describe('platform & safety guards', () => {
+  it('expands home and Windows env variables', () => {
+    const homeExpanded = expandPath('~/Downloads');
+    expect(homeExpanded).toBe(path.normalize(path.join(os.homedir(), 'Downloads')));
+
+    const winExpanded = expandPath('%LOCALAPPDATA%\\Temp');
+    expect(winExpanded.toLowerCase()).toContain('temp');
+  });
+
+  it('protects critical macOS and Windows system paths', () => {
+    expect(isProtectedPath('/', 'darwin')).toBe(true);
+    expect(isProtectedPath('/System/Library', 'darwin')).toBe(true);
+    expect(isProtectedPath('/usr/bin', 'darwin')).toBe(true);
+    expect(isProtectedPath(os.homedir(), 'darwin')).toBe(true);
+    expect(isProtectedPath(path.join(os.homedir(), 'Downloads'), 'darwin')).toBe(true);
+    expect(isProtectedPath(path.join(os.homedir(), 'Downloads', 'old.dmg'), 'darwin')).toBe(false);
+
+    expect(isProtectedPath('C:\\Windows\\System32', 'win32')).toBe(true);
+    expect(isProtectedPath('C:\\Program Files\\App', 'win32')).toBe(true);
+  });
+});
+
+describe('system monitor', () => {
+  it('parses macOS vm_stat output accurately', () => {
+    const sample = `Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                               10000.
+Pages active:                             50000.
+Pages inactive:                           20000.
+Pages speculative:                         2000.
+Pages wired down:                         30000.
+Pages purgeable:                           5000.
+File-backed pages:                        25000.
+Pages occupied by compressor:             10000.`;
+
+    const total = 16 * 1024 * 1024 * 1024;
+    const stats = parseMacVmStat(sample, total);
+    expect(stats).not.toBeNull();
+    expect(stats!.total).toBe(total);
+    expect(stats!.wired).toBe(30000 * 16384);
+    expect(stats!.compressed).toBe(10000 * 16384);
+    expect(stats!.usagePercent).toBeGreaterThan(0);
+    expect(stats!.usagePercent).toBeLessThan(100);
+  });
+
+  it('returns live system snapshot with memory, cpu, and disks', async () => {
+    const snap = await getSystemSnapshot();
+    expect(snap.memory.total).toBeGreaterThan(0);
+    expect(snap.cpu.cores).toBeGreaterThan(0);
+    expect(snap.disks.length).toBeGreaterThan(0);
+  });
+});
+
+describe('cleaner service', () => {
+  it('scans rule directory, dev junk, and executes safe trash + permanent cleanup', async () => {
+    const cacheDir = path.join(tempRoot, 'mock-cache');
+    await fs.promises.mkdir(cacheDir, { recursive: true });
+    const fileA = path.join(cacheDir, 'a.log');
+    const fileB = path.join(cacheDir, 'b.log');
+    await fs.promises.writeFile(fileA, 'x'.repeat(2048));
+    await fs.promises.writeFile(fileB, 'y'.repeat(1024));
+
+    const ruleRes = await scanSingleRule({
+      id: 'test-rule',
+      name: 'Test Cache',
+      description: 'Test',
+      category: 'system',
+      risk: 'safe',
+      platforms: ['darwin', 'win32', 'linux'],
+      paths: [cacheDir],
+      cleanContentsOnly: true,
+    });
+    expect(ruleRes.itemCount).toBe(2);
+    expect(ruleRes.totalSize).toBe(3072);
+
+    // Test safe trash handler & protected-path rejection
+    const trashed: string[] = [];
+    const trashRes = await executeCleanup(
+      [fileA, os.homedir()],
+      'trash',
+      async (p) => {
+        trashed.push(p);
+        await fs.promises.unlink(p);
+      }
+    );
+    expect(trashRes.deletedCount).toBe(1);
+    expect(trashRes.failed.length).toBe(1);
+    expect(trashed).toEqual([fileA]);
+
+    // Test permanent delete
+    const permRes = await executeCleanup([fileB], 'permanent', async () => {});
+    expect(permRes.deletedCount).toBe(1);
+    expect(fs.existsSync(fileB)).toBe(false);
+
+    // Test dev junk scanner
+    const projDir = path.join(tempRoot, 'projects', 'demo-app', 'node_modules');
+    await fs.promises.mkdir(projDir, { recursive: true });
+    await fs.promises.writeFile(path.join(projDir, 'pkg.js'), 'console.log(1)'.repeat(200));
+    const devJunk = await scanDevJunkInDirectory(path.join(tempRoot, 'projects'));
+    expect(devJunk.length).toBe(1);
+    expect(devJunk[0].projectName).toBe('demo-app');
+    expect(devJunk[0].kind).toBe('node_modules');
+  });
+});
+
+describe('analyzer & duplicate services', () => {
+  it('analyzes directory tree, categories, large files, duplicates, and empty dirs', async () => {
+    const subA = path.join(tempRoot, 'subA');
+    const subB = path.join(tempRoot, 'subB');
+    const emptySub = path.join(tempRoot, 'emptyFolder', 'nestedEmpty');
+    await fs.promises.mkdir(subA, { recursive: true });
+    await fs.promises.mkdir(subB, { recursive: true });
+    await fs.promises.mkdir(emptySub, { recursive: true });
+
+    const payloadDup = Buffer.alloc(4096, 'A');
+    const payloadSameSizeDiff = Buffer.alloc(4096, 'B');
+    const payloadLarge = Buffer.alloc(12000, 'C');
+
+    await fs.promises.writeFile(path.join(subA, 'photo.png'), payloadDup);
+    await fs.promises.writeFile(path.join(subB, 'photo-copy.png'), payloadDup);
+    await fs.promises.writeFile(path.join(subB, 'other.png'), payloadSameSizeDiff);
+    await fs.promises.writeFile(path.join(subA, 'movie.mp4'), payloadLarge);
+
+    const analysis = await analyzeDirectory(tempRoot);
+    expect(analysis.totalFiles).toBe(4);
+    expect(analysis.topLargeFiles[0].name).toBe('movie.mp4');
+    expect(analysis.categories.some((c) => c.category === 'images')).toBe(true);
+    expect(analysis.categories.some((c) => c.category === 'videos')).toBe(true);
+
+    const dupRes = await scanDuplicatesAndEmptyFolders(tempRoot, { minSizeBytes: 1024 });
+    expect(dupRes.totalGroups).toBe(1);
+    expect(dupRes.groups[0].files.length).toBe(2);
+    expect(dupRes.totalWastedBytes).toBe(4096);
+    expect(dupRes.emptyFolders.length).toBe(2); // nestedEmpty + emptyFolder
+  });
+});
+
+describe('smart organizer with dry-run & one-click undo', () => {
+  it('plans moves, resolves conflicts, skips active downloads, applies, and fully undoes', async () => {
+    const messyDir = path.join(tempRoot, 'messy');
+    const historyDir = path.join(tempRoot, 'history');
+    await fs.promises.mkdir(messyDir, { recursive: true });
+
+    await fs.promises.writeFile(path.join(messyDir, 'pic.jpg'), 'img');
+    await fs.promises.writeFile(path.join(messyDir, 'doc.pdf'), 'pdf');
+    await fs.promises.writeFile(path.join(messyDir, 'downloading.crdownload'), 'tmp');
+    await fs.promises.writeFile(path.join(messyDir, '.hidden'), 'dot');
+
+    // Pre-create an existing file inside 图片 to test conflict avoidance
+    await fs.promises.mkdir(path.join(messyDir, '图片'), { recursive: true });
+    await fs.promises.writeFile(path.join(messyDir, '图片', 'pic.jpg'), 'existing');
+
+    const plan = await createOrganizePlan({
+      targetDir: messyDir,
+      strategy: 'by-type',
+      dateFormat: 'YYYY-MM',
+      ignoreHidden: true,
+      skipActiveDownloads: true,
+      includeSubfolders: false,
+      customMappings: { '.pdf': '重要文档' },
+    });
+
+    expect(plan.moves.length).toBe(2);
+    expect(plan.skippedCount).toBe(2); // .hidden + .crdownload
+
+    const picMove = plan.moves.find((m) => m.fileName === 'pic.jpg')!;
+    expect(picMove.conflictResolved).toBe(true);
+    expect(picMove.newFileName).toBe('pic (1).jpg');
+
+    const pdfMove = plan.moves.find((m) => m.fileName === 'doc.pdf')!;
+    expect(pdfMove.categoryFolder).toBe('重要文档');
+
+    const store = new OrganizeHistoryStore(historyDir);
+    const applyRes = await applyOrganizePlan(plan, null, store);
+    expect(applyRes.movedCount).toBe(2);
+    expect(fs.existsSync(path.join(messyDir, '图片', 'pic (1).jpg'))).toBe(true);
+    expect(fs.existsSync(path.join(messyDir, '重要文档', 'doc.pdf'))).toBe(true);
+    // Original existing file must remain untouched!
+    expect(fs.readFileSync(path.join(messyDir, '图片', 'pic.jpg'), 'utf-8')).toBe('existing');
+
+    // Undo the batch
+    const undoRes = await undoOrganizeBatch(applyRes.batchId, store);
+    expect(undoRes.restoredCount).toBe(2);
+    expect(fs.existsSync(path.join(messyDir, 'pic.jpg'))).toBe(true);
+    expect(fs.existsSync(path.join(messyDir, 'doc.pdf'))).toBe(true);
+    // Newly created empty folder `重要文档` should be cleaned up; pre-existing `图片` stays!
+    expect(fs.existsSync(path.join(messyDir, '重要文档'))).toBe(false);
+    expect(fs.existsSync(path.join(messyDir, '图片', 'pic.jpg'))).toBe(true);
+  });
+});
