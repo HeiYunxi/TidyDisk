@@ -21,6 +21,8 @@ import type {
   QuickDirectory,
   SystemSnapshot,
   TerminateProcessResult,
+  ThumbnailCachePruneResult,
+  ThumbnailCacheStats,
   WatchOrganizeConfig,
   WatchStatus,
 } from './core/types';
@@ -38,6 +40,8 @@ export interface TidyApi {
   searchFiles: (query: FileSearchQuery) => Promise<FileSearchResult>;
   scanMedia: (query: MediaScanQuery) => Promise<MediaScanResult>;
   getFilePreview: (targetPath: string) => Promise<FilePreviewInfo>;
+  getThumbnailCacheStats: () => Promise<ThumbnailCacheStats>;
+  clearThumbnailCache: () => Promise<ThumbnailCachePruneResult>;
   scanDuplicates: (
     rootPath: string,
     options?: { minSizeBytes?: number; ignoreHidden?: boolean }
@@ -64,6 +68,7 @@ export interface TidyApi {
   onNavigate: (callback: (tab: string) => void) => () => void;
   onSettingsChanged: (callback: (settings: AppSettings) => void) => () => void;
   onWatcherStatus: (callback: (status: WatchStatus) => void) => () => void;
+  onSystemSnapshot: (callback: (snap: SystemSnapshot) => void) => () => void;
 }
 
 const tidyApi: TidyApi = {
@@ -79,6 +84,8 @@ const tidyApi: TidyApi = {
   searchFiles: (query) => ipcRenderer.invoke('search:files', query),
   scanMedia: (query) => ipcRenderer.invoke('media:scan', query),
   getFilePreview: (targetPath) => ipcRenderer.invoke('preview:get', targetPath),
+  getThumbnailCacheStats: () => ipcRenderer.invoke('cache:stats'),
+  clearThumbnailCache: () => ipcRenderer.invoke('cache:clear'),
   scanDuplicates: (rootPath, options) =>
     ipcRenderer.invoke('duplicates:scan', rootPath, options),
   createOrganizePlan: (config) => ipcRenderer.invoke('organizer:plan', config),
@@ -112,6 +119,11 @@ const tidyApi: TidyApi = {
     const handler = (_event: Electron.IpcRendererEvent, status: WatchStatus) => callback(status);
     ipcRenderer.on('watcher:status', handler);
     return () => ipcRenderer.removeListener('watcher:status', handler);
+  },
+  onSystemSnapshot: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, snap: SystemSnapshot) => callback(snap);
+    ipcRenderer.on('system:snapshot', handler);
+    return () => ipcRenderer.removeListener('system:snapshot', handler);
   },
 };
 

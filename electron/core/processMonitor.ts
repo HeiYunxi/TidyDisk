@@ -123,27 +123,75 @@ export function parsePsOutput(output: string): ProcessInfo[] {
   return processes;
 }
 
+export interface WindowsRawProcessRow {
+  Id?: number;
+  ProcessName?: string;
+  CPU?: number | null;
+  WorkingSet64?: number;
+  Path?: string | null;
+}
+
+export interface WindowsCpuDeltaResult {
+  cpuPercentByPid: Map<number, number>;
+  nextCpuMap: Map<number, number>;
+}
+
+let lastWindowsCpuMap = new Map<number, number>();
+let lastWindowsSampleAt = 0;
+
 /**
- * Parses PowerShell `Get-Process | ConvertTo-Json -Compress` output on Windows.
+ * Computes per-process CPU% deltas from cumulative Windows PowerShell `Get-Process` CPU seconds.
  */
-export function parseWindowsProcessJson(jsonText: string): ProcessInfo[] {
+export function computeWindowsCpuDeltas(
+  rows: Array<Pick<WindowsRawProcessRow, 'Id' | 'CPU'>>,
+  prevMap: Map<number, number>,
+  elapsedSec: number,
+  cores: number
+): WindowsCpuDeltaResult {
+  const cpuPercentByPid = new Map<number, number>();
+  const nextCpuMap = new Map<number, number>();
+  const denominator = elapsedSec > 0 && cores > 0 ? elapsedSec * cores : 0;
+
+  for (const row of rows) {
+    const pid = Number(row.Id);
+    if (!Number.isFinite(pid) || pid <= 0) continue;
+
+    const currCpu = row.CPU;
+    if (typeof currCpu !== 'number' || !Number.isFinite(currCpu) || currCpu < 0) {
+      cpuPercentByPid.set(pid, 0);
+      continue;
+    }
+
+    nextCpuMap.set(pid, currCpu);
+
+    const prevCpu = prevMap.get(pid);
+    if (denominator > 0 && prevCpu !== undefined && Number.isFinite(prevCpu)) {
+      const delta = currCpu - prevCpu;
+      if (delta > 0) {
+        const pct = Math.max(0, Math.min(100, (delta / denominator) * 100));
+        cpuPercentByPid.set(pid, Number(pct.toFixed(1)));
+      } else {
+        cpuPercentByPid.set(pid, 0);
+      }
+    } else {
+      cpuPercentByPid.set(pid, 0);
+    }
+  }
+
+  return { cpuPercentByPid, nextCpuMap };
+}
+
+function parseWindowsRawRows(jsonText: string): WindowsRawProcessRow[] {
   const trimmed = jsonText.trim();
   if (!trimmed) return [];
-  const parsed = JSON.parse(trimmed) as
-    | Array<{
-        Id?: number;
-        ProcessName?: string;
-        WorkingSet64?: number;
-        Path?: string | null;
-      }>
-    | {
-        Id?: number;
-        ProcessName?: string;
-        WorkingSet64?: number;
-        Path?: string | null;
-      };
+  const parsed = JSON.parse(trimmed) as WindowsRawProcessRow | WindowsRawProcessRow[];
+  return Array.isArray(parsed) ? parsed : [parsed];
+}
 
-  const rows = Array.isArray(parsed) ? parsed : [parsed];
+function rowsToProcessInfos(
+  rows: WindowsRawProcessRow[],
+  cpuPercentByPid?: Map<number, number>
+): ProcessInfo[] {
   const processes: ProcessInfo[] = [];
 
   for (const row of rows) {
@@ -152,12 +200,13 @@ export function parseWindowsProcessJson(jsonText: string): ProcessInfo[] {
     const rawName = (row.ProcessName || 'Unknown').trim();
     const memoryBytes = Math.max(0, Number(row.WorkingSet64) || 0);
     const command = row.Path || rawName;
+    const cpuPercent = cpuPercentByPid?.get(pid) ?? 0;
 
     processes.push({
       pid,
       name: rawName,
       appName: rawName,
-      cpuPercent: 0,
+      cpuPercent,
       memoryBytes,
       command,
       protected: isProtectedProcess(pid, rawName, rawName),
@@ -165,6 +214,17 @@ export function parseWindowsProcessJson(jsonText: string): ProcessInfo[] {
   }
 
   return processes;
+}
+
+/**
+ * Parses PowerShell `Get-Process | ConvertTo-Json -Compress` output on Windows.
+ */
+export function parseWindowsProcessJson(
+  jsonText: string,
+  cpuPercentByPid?: Map<number, number>
+): ProcessInfo[] {
+  const rows = parseWindowsRawRows(jsonText);
+  return rowsToProcessInfos(rows, cpuPercentByPid);
 }
 
 export function buildProcessSnapshot(
@@ -225,13 +285,25 @@ export async function getRunningProcesses(): Promise<ProcessSnapshot> {
   if (platform === 'win32') {
     try {
       const psScript =
-        'Get-Process | Select-Object Id,ProcessName,WorkingSet64,Path | ConvertTo-Json -Compress';
+        'Get-Process | Select-Object Id,ProcessName,CPU,WorkingSet64,Path | ConvertTo-Json -Compress';
       const { stdout } = await execFileAsync(
         'powershell.exe',
         ['-NoProfile', '-NonInteractive', '-Command', psScript],
         { timeout: 6000, maxBuffer: 8 * 1024 * 1024 }
       );
-      const list = parseWindowsProcessJson(stdout);
+      const now = Date.now();
+      const rows = parseWindowsRawRows(stdout);
+      const elapsedSec = lastWindowsSampleAt > 0 ? (now - lastWindowsSampleAt) / 1000 : 0;
+      const cores = Math.max(1, os.cpus().length);
+      const { cpuPercentByPid, nextCpuMap } = computeWindowsCpuDeltas(
+        rows,
+        lastWindowsCpuMap,
+        elapsedSec,
+        cores
+      );
+      lastWindowsCpuMap = nextCpuMap;
+      lastWindowsSampleAt = now;
+      const list = rowsToProcessInfos(rows, cpuPercentByPid);
       return buildProcessSnapshot(list);
     } catch {
       return buildProcessSnapshot([]);

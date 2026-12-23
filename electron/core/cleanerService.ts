@@ -1,4 +1,5 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import {
   CleanableEntry,
@@ -237,6 +238,44 @@ export async function scanDevJunkInDirectory(
 
 export type TrashHandler = (targetPath: string) => Promise<void>;
 
+function isSameOrChildPath(ancestor: string, candidate: string): boolean {
+  const rel = path.relative(ancestor, candidate);
+  return (
+    rel === '' ||
+    (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))
+  );
+}
+
+/**
+ * Deduplicates paths and removes child paths whose ancestor directory is already included,
+ * preventing double-counting and redundant deletion errors.
+ */
+export function filterNestedPaths(paths: string[]): string[] {
+  const unique = Array.from(new Set(paths.map((p) => path.resolve(p))));
+  unique.sort((a, b) => a.length - b.length);
+
+  const kept: string[] = [];
+  for (const candidate of unique) {
+    if (kept.some((ancestor) => isSameOrChildPath(ancestor, candidate))) {
+      continue;
+    }
+    kept.push(candidate);
+  }
+  return kept;
+}
+
+function isInsideMacTrash(targetPath: string): boolean {
+  if (getPlatform() !== 'darwin') return false;
+  const macTrashRoot = path.resolve(path.join(os.homedir(), '.Trash'));
+  const rel = path.relative(macTrashRoot, path.resolve(targetPath));
+  return (
+    rel !== '' &&
+    rel !== '..' &&
+    !rel.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(rel)
+  );
+}
+
 /**
  * Safely deletes paths via system Trash (default) or permanent removal.
  * Strictly blocks any protected system or root user path.
@@ -250,8 +289,8 @@ export async function executeCleanup(
   let deletedCount = 0;
   const failed: Array<{ path: string; error: string }> = [];
 
-  // Deduplicate and prevent deleting parent + child twice
-  const uniquePaths = Array.from(new Set(paths.map((p) => path.resolve(p))));
+  // Deduplicate and remove nested child paths when an ancestor is also selected
+  const uniquePaths = filterNestedPaths(paths);
 
   for (const target of uniquePaths) {
     if (isProtectedPath(target)) {
@@ -263,10 +302,12 @@ export async function executeCleanup(
       const st = await fs.promises.lstat(target);
       const size = st.isDirectory() ? await computePathSize(target) : st.size;
 
-      if (mode === 'trash') {
-        await trashHandler(target);
-      } else {
+      // On macOS, shell.trashItem fails for items already inside ~/.Trash; remove them directly.
+      const shouldPermanentDelete = mode === 'permanent' || isInsideMacTrash(target);
+      if (shouldPermanentDelete) {
         await fs.promises.rm(target, { recursive: true, force: true });
+      } else {
+        await trashHandler(target);
       }
 
       freedBytes += size;

@@ -106,17 +106,19 @@ export const PetWidget: React.FC = () => {
 
   useEffect(() => {
     let mounted = true;
-    const poll = async () => {
-      try {
-        const snap = await window.tidyApi.getSystemSnapshot();
-        if (mounted) setSnapshot(snap);
-      } catch {
-        // Ignore transient errors
-      }
-    };
 
-    void poll();
-    const timer = setInterval(() => void poll(), 2000);
+    void window.tidyApi
+      .getSystemSnapshot()
+      .then((snap) => {
+        if (mounted) setSnapshot(snap);
+      })
+      .catch(() => {
+        // Ignore transient errors
+      });
+
+    const unsubSnapshot = window.tidyApi.onSystemSnapshot((snap) => {
+      if (mounted) setSnapshot(snap);
+    });
 
     void window.tidyApi.getSettings().then((s) => {
       if (!mounted) return;
@@ -132,7 +134,7 @@ export const PetWidget: React.FC = () => {
 
     return () => {
       mounted = false;
-      clearInterval(timer);
+      unsubSnapshot();
       unsub();
     };
   }, []);
