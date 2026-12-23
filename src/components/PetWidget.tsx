@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { EyeOff, LayoutDashboard, Lock, Trash2 } from 'lucide-react';
+import { EyeOff, LayoutDashboard, Lock, Search, Trash2 } from 'lucide-react';
 import type { PetSkin, SystemSnapshot } from '../types/electron';
 import { formatBytes } from '../utils/format';
 
@@ -402,6 +402,13 @@ export const PetWidget: React.FC = () => {
             >
               <LayoutDashboard size={13} />
               <span>面板</span>
+            </button>
+            <button
+              className="pet-btn"
+              title="快速查找文件"
+              onClick={() => void window.tidyApi.openMainWindow('search')}
+            >
+              <Search size={13} />
             </button>
             <button
               className="pet-btn"

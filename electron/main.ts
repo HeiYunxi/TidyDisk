@@ -15,6 +15,7 @@ import { getQuickDirectories } from './core/platform';
 import { getSystemSnapshot } from './core/systemMonitor';
 import { executeCleanup, scanCleanableFiles, scanDevJunkInDirectory } from './core/cleanerService';
 import { analyzeDirectory } from './core/analyzerService';
+import { searchFiles } from './core/searchService';
 import { scanDuplicatesAndEmptyFolders } from './core/duplicateService';
 import {
   applyOrganizePlan,
@@ -27,6 +28,7 @@ import { DirectoryWatcherService } from './core/watcherService';
 import {
   AppSettings,
   DeleteMode,
+  FileSearchQuery,
   OrganizePlan,
   OrganizeRuleConfig,
   WatchOrganizeConfig,
@@ -46,7 +48,7 @@ let historyStore: OrganizeHistoryStore;
 let settingsStore: SettingsStore;
 let watcherService: DirectoryWatcherService;
 
-const PET_WIDTH = 194;
+const PET_WIDTH = 210;
 const PET_HEIGHT = 204;
 
 function formatBytesCompact(bytes: number): string {
@@ -355,6 +357,7 @@ async function refreshTrayStats(): Promise<void> {
       },
       { type: 'separator' },
       { label: '打开 TidyDisk 主界面', click: () => showAndFocusWindow('dashboard') },
+      { label: '快速查找文件', click: () => showAndFocusWindow('search') },
       { label: '扫描可清理文件', click: () => showAndFocusWindow('cleaner') },
       { label: '智能整理文件', click: () => showAndFocusWindow('organizer') },
       { type: 'separator' },
@@ -495,6 +498,7 @@ function registerIpcHandlers(): void {
   );
 
   ipcMain.handle('analyzer:scan', (_e, rootPath: string) => analyzeDirectory(rootPath));
+  ipcMain.handle('search:files', (_e, query: FileSearchQuery) => searchFiles(query));
 
   ipcMain.handle(
     'duplicates:scan',
@@ -607,6 +611,7 @@ function registerIpcHandlers(): void {
     };
     const menu = Menu.buildFromTemplate([
       { label: '打开 TidyDisk 主界面', click: () => showAndFocusWindow('dashboard') },
+      { label: '快速查找文件', click: () => showAndFocusWindow('search') },
       { label: '去清理垃圾文件', click: () => showAndFocusWindow('cleaner') },
       { label: '空间分析', click: () => showAndFocusWindow('analyzer') },
       { label: '一键智能整理', click: () => showAndFocusWindow('organizer') },

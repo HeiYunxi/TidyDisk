@@ -8,6 +8,7 @@ import type {
 } from './types/electron';
 import { NavTab, Sidebar } from './components/Sidebar';
 import { DashboardView } from './components/DashboardView';
+import { SearchView } from './components/SearchView';
 import { CleanerView } from './components/CleanerView';
 import { AnalyzerView } from './components/AnalyzerView';
 import { DuplicatesView } from './components/DuplicatesView';
@@ -16,6 +17,7 @@ import { SettingsView } from './components/SettingsView';
 
 const TAB_TITLES: Record<NavTab, string> = {
   dashboard: '系统实时监控与概览',
+  search: '快速查找本地文件',
   cleaner: '可清理文件与构建垃圾扫描',
   analyzer: '磁盘空间占用与大文件分析',
   duplicates: '重复文件查重与空目录清理',
@@ -89,10 +91,19 @@ export function App() {
       setSettings(next);
     });
 
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setActiveTab('search');
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
     return () => {
       clearInterval(timer);
       unsubscribe();
       unsubSettings();
+      window.removeEventListener('keydown', handleKeyDown);
     };
   }, [fetchSnapshot]);
 
@@ -184,6 +195,14 @@ export function App() {
               onRefresh={() => void fetchSnapshot()}
               onNavigate={setActiveTab}
               onAnalyzePath={handleAnalyzeFromDashboard}
+            />
+          )}
+
+          {activeTab === 'search' && (
+            <SearchView
+              quickDirs={quickDirs}
+              deleteMode={settings.deleteMode}
+              onCleaned={() => void fetchSnapshot()}
             />
           )}
 
