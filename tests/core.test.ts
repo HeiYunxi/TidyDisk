@@ -266,9 +266,13 @@ describe('directory watcher auto-organize service', () => {
       await fs.promises.writeFile(path.join(watchDir, 'report.pdf'), 'pdf-content');
       await fs.promises.writeFile(path.join(watchDir, 'pending.crdownload'), 'partial');
 
-      await new Promise((resolve) => setTimeout(resolve, 450));
+      const expectedMovedPath = path.join(watchDir, '文档', 'report.pdf');
+      const deadline = Date.now() + 3000;
+      while (!fs.existsSync(expectedMovedPath) && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
 
-      expect(fs.existsSync(path.join(watchDir, '文档', 'report.pdf'))).toBe(true);
+      expect(fs.existsSync(expectedMovedPath)).toBe(true);
       expect(fs.existsSync(path.join(watchDir, 'report.pdf'))).toBe(false);
       expect(fs.existsSync(path.join(watchDir, 'pending.crdownload'))).toBe(true);
 
