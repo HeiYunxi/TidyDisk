@@ -18,6 +18,7 @@ import type {
 import { formatBytes, formatDateTime, formatDurationMs } from '../utils/format';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { FilePreviewModal } from './FilePreviewModal';
+import { FileThumbnail } from './FileThumbnail';
 
 interface DuplicatesViewProps {
   quickDirs: QuickDirectory[];
@@ -333,10 +334,21 @@ export const DuplicatesView: React.FC<DuplicatesViewProps> = ({
                                   })
                                 }
                               >
-                                <div className="truncate" style={{ fontWeight: 500 }}>
-                                  {file.name}
+                                <div className="row" style={{ gap: 10 }}>
+                                  <FileThumbnail
+                                    path={file.path}
+                                    name={file.name}
+                                    isDirectory={false}
+                                    category="other"
+                                    variant="list"
+                                  />
+                                  <div style={{ minWidth: 0 }}>
+                                    <div className="truncate" style={{ fontWeight: 500 }}>
+                                      {file.name}
+                                    </div>
+                                    <div className="mono muted truncate">{file.path}</div>
+                                  </div>
                                 </div>
-                                <div className="mono muted truncate">{file.path}</div>
                               </td>
                               <td className="muted" style={{ width: 145, fontSize: 12 }}>
                                 {formatDateTime(file.modifiedAt)}

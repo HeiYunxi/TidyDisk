@@ -11,7 +11,12 @@ import {
 } from '../electron/core/cleanerService';
 import { analyzeDirectory } from '../electron/core/analyzerService';
 import { searchFiles } from '../electron/core/searchService';
-import { classifyPreviewKind, getFilePreview } from '../electron/core/previewService';
+import {
+  buildThumbUrl,
+  classifyPreviewKind,
+  getFilePreview,
+  getThumbnailFile,
+} from '../electron/core/previewService';
 import {
   buildProcessSnapshot,
   getRunningProcesses,
@@ -356,6 +361,12 @@ describe('file preview service', () => {
     const imgPreview = await getFilePreview(imgFile);
     expect(imgPreview.kind).toBe('image');
     expect(imgPreview.mediaUrl).toContain('tidydisk-media://local?path=');
+    expect(buildThumbUrl(imgFile, 320)).toContain('tidydisk-media://thumb?path=');
+
+    const svgFile = path.join(tempRoot, 'icon.svg');
+    await fs.promises.writeFile(svgFile, '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+    const svgThumb = await getThumbnailFile(svgFile, 160);
+    expect(svgThumb).toBe(path.resolve(svgFile));
 
     const txtPreview = await getFilePreview(txtFile);
     expect(txtPreview.kind).toBe('text');
