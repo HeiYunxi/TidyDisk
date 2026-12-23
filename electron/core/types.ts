@@ -462,3 +462,95 @@ export interface ThumbnailCachePruneResult {
   removedFiles: number;
   freedBytes: number;
 }
+
+export interface NetworkInterfaceInfo {
+  name: string;
+  ipv4?: string;
+  ipv6?: string;
+  mac?: string;
+  netmask?: string;
+  internal: boolean;
+  familyCount: number;
+}
+
+export interface ProxyConfigInfo {
+  enabled: boolean;
+  httpProxy?: string;
+  httpsProxy?: string;
+  socksProxy?: string;
+  pacUrl?: string;
+  bypassList?: string[];
+  source: 'env' | 'macos-scutil' | 'windows-winhttp' | 'windows-registry' | 'none';
+}
+
+export interface NetworkEnvironment {
+  hostname: string;
+  interfaces: NetworkInterfaceInfo[];
+  dnsServers: string[];
+  proxy: ProxyConfigInfo;
+  defaultGateway?: string;
+  capturedAt: number;
+}
+
+export interface NetworkConnectionItem {
+  id: string;
+  protocol: 'TCP' | 'UDP';
+  localAddress: string;
+  localPort: number;
+  remoteAddress: string;
+  remotePort: number | null;
+  state: string;
+  pid: number | null;
+  processName: string;
+  protected: boolean;
+}
+
+export interface ActiveConnectionsSnapshot {
+  connections: NetworkConnectionItem[];
+  capturedAt: number;
+  totalCount: number;
+}
+
+export interface ConnectivityProbeResult {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  reachable: boolean;
+  latencyMs: number | null;
+  resolvedIp?: string;
+  dnsMs?: number | null;
+  error?: string;
+}
+
+export type DnsRecordType = 'A' | 'AAAA' | 'CNAME' | 'MX' | 'TXT' | 'NS';
+
+export interface DnsLookupResult {
+  host: string;
+  recordType: DnsRecordType;
+  records: string[];
+  elapsedMs: number;
+  error?: string;
+}
+
+export interface TcpProbeResult {
+  host: string;
+  port: number;
+  reachable: boolean;
+  latencyMs: number | null;
+  resolvedIp?: string;
+  error?: string;
+}
+
+export interface PingResult {
+  host: string;
+  reachable: boolean;
+  transmitted: number;
+  received: number;
+  lossPercent: number;
+  minMs: number | null;
+  avgMs: number | null;
+  maxMs: number | null;
+  rawOutput: string;
+  error?: string;
+}

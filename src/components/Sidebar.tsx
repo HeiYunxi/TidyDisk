@@ -5,6 +5,7 @@ import {
   FolderKanban,
   HardDrive,
   Images,
+  Network,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
@@ -23,6 +24,7 @@ export type NavTab =
   | 'analyzer'
   | 'duplicates'
   | 'organizer'
+  | 'network'
   | 'settings';
 
 export interface NavItemDef {
@@ -44,7 +46,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
     label: '监控与诊断',
     items: [
       { id: 'dashboard', label: '系统概览', icon: <Activity size={17} /> },
-      // Parallel branch: 'network' (网络诊断) merges right here
+      { id: 'network', label: '网络诊断', icon: <Network size={17} /> },
     ],
   },
   {

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'fs';
+import net from 'net';
 import os from 'os';
 import path from 'path';
 import { expandPath, isProtectedPath } from '../electron/core/platform';
@@ -45,6 +46,15 @@ import {
   PET_OPACITY_MIN,
   SettingsStore,
 } from '../electron/core/settingsStore';
+import {
+  getNetworkEnvironment,
+  parseMacLsofOutput,
+  parseMacScutilProxy,
+  parsePingOutput,
+  parseWindowsNetstatOutput,
+  probeTcpPort,
+  validateHostInput,
+} from '../electron/core/networkService';
 
 let tempRoot: string;
 
@@ -808,5 +818,246 @@ describe('settings store pet opacity & snap-to-edge defaults/clamping', () => {
     const reloadedHigh = await store.load();
     expect(reloadedHigh.petOpacity).toBe(1);
     expect(reloadedHigh.petSnapToEdge).toBe(true);
+  });
+});
+
+describe('network diagnostics & connection capture', () => {
+  it('validates host inputs strictly and rejects injection/flag attempts', () => {
+    expect(validateHostInput('  github.com  ')).toBe('github.com');
+    expect(validateHostInput('localhost')).toBe('localhost');
+    expect(validateHostInput('1.1.1.1')).toBe('1.1.1.1');
+    expect(validateHostInput('::1')).toBe('::1');
+    expect(validateHostInput('[::1]')).toBe('::1');
+    expect(validateHostInput('sub-1.example.co.uk')).toBe('sub-1.example.co.uk');
+
+    expect(() => validateHostInput('')).toThrow();
+    expect(() => validateHostInput('   ')).toThrow();
+    expect(() => validateHostInput('-c 1 127.0.0.1')).toThrow();
+    expect(() => validateHostInput('-t')).toThrow();
+    expect(() => validateHostInput('github.com; rm -rf /')).toThrow();
+    expect(() => validateHostInput('github.com && whoami')).toThrow();
+    expect(() => validateHostInput('$(id).example.com')).toThrow();
+    expect(() => validateHostInput('bad host.com')).toThrow();
+    expect(() => validateHostInput('host\nname')).toThrow();
+  });
+
+  it('parses macOS lsof output for IPv4/IPv6 LISTEN, ESTABLISHED, UDP, and protected processes', () => {
+    const sampleLsof = `
+COMMAND       PID   USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME
+launchd         1   root   10u  IPv4 0x1111111111111111      0t0  TCP *:8080 (LISTEN)
+node        24501 austin   22u  IPv6 0x2222222222222222      0t0  TCP [::1]:5173 (LISTEN)
+node        24501 austin   23u  IPv4 0x2222222222222223      0t0  TCP 127.0.0.1:3000 (LISTEN)
+Google\\x20Chrome 31020 austin 45u IPv4 0x3333333333333333    0t0  TCP 192.168.1.5:54321->140.82.113.4:443 (ESTABLISHED)
+WindowServer  180  _window 14u  IPv4 0x4444444444444444      0t0  TCP 127.0.0.1:9001 (LISTEN)
+rapportd      470 austin   16u  IPv4 0x5555555555555555      0t0  UDP *:3722
+`;
+    const items = parseMacLsofOutput(sampleLsof);
+    expect(items.length).toBe(6);
+
+    // LISTEN sorted before ESTABLISHED and UDP, ascending by localPort
+    expect(items[0].state).toBe('LISTEN');
+    expect(items[0].localPort).toBe(3000);
+    expect(items[0].processName).toBe('node');
+    expect(items[0].protected).toBe(false);
+
+    const ipv6Listen = items.find((c) => c.localPort === 5173)!;
+    expect(ipv6Listen.localAddress).toBe('::1');
+    expect(ipv6Listen.state).toBe('LISTEN');
+
+    const launchdListen = items.find((c) => c.pid === 1)!;
+    expect(launchdListen.localAddress).toBe('*');
+    expect(launchdListen.localPort).toBe(8080);
+    expect(launchdListen.protected).toBe(true);
+
+    const wsListen = items.find((c) => c.processName === 'WindowServer')!;
+    expect(wsListen.protected).toBe(true);
+
+    const chromeConn = items.find((c) => c.processName === 'Google Chrome')!;
+    expect(chromeConn.state).toBe('ESTABLISHED');
+    expect(chromeConn.localAddress).toBe('192.168.1.5');
+    expect(chromeConn.localPort).toBe(54321);
+    expect(chromeConn.remoteAddress).toBe('140.82.113.4');
+    expect(chromeConn.remotePort).toBe(443);
+    expect(chromeConn.protected).toBe(false);
+
+    const udpItem = items.find((c) => c.protocol === 'UDP')!;
+    expect(udpItem.localPort).toBe(3722);
+    expect(udpItem.remotePort).toBeNull();
+    expect(udpItem.state).toBe('UDP');
+  });
+
+  it('parses Windows netstat -ano output with TCP, UDP, IPv6, and PID process names', () => {
+    const sampleNetstat = `
+Active Connections
+
+  Proto  Local Address          Foreign Address        State           PID
+  TCP    0.0.0.0:135            0.0.0.0:0              LISTENING       4
+  TCP    127.0.0.1:3000         0.0.0.0:0              LISTENING       15200
+  TCP    [::]:443               [::]:0                 LISTENING       888
+  TCP    192.168.1.10:52344     140.82.113.4:443       ESTABLISHED     15200
+  UDP    0.0.0.0:5353           *:*                                    24680
+  UDP    [::]:5353              *:*                                    24680
+`;
+    const pidMap = new Map<number, string>([
+      [4, 'System'],
+      [888, 'lsass'],
+      [15200, 'node'],
+      [24680, 'chrome'],
+    ]);
+
+    const items = parseWindowsNetstatOutput(sampleNetstat, pidMap);
+    expect(items.length).toBe(6);
+
+    const sysConn = items.find((c) => c.pid === 4)!;
+    expect(sysConn.state).toBe('LISTEN');
+    expect(sysConn.processName).toBe('System');
+    expect(sysConn.protected).toBe(true);
+
+    const lsassConn = items.find((c) => c.pid === 888)!;
+    expect(lsassConn.localAddress).toBe('::');
+    expect(lsassConn.localPort).toBe(443);
+    expect(lsassConn.protected).toBe(true);
+
+    const nodeEst = items.find((c) => c.state === 'ESTABLISHED')!;
+    expect(nodeEst.processName).toBe('node');
+    expect(nodeEst.remoteAddress).toBe('140.82.113.4');
+    expect(nodeEst.remotePort).toBe(443);
+    expect(nodeEst.protected).toBe(false);
+
+    const udpV6 = items.find((c) => c.protocol === 'UDP' && c.localAddress === '::')!;
+    expect(udpV6.processName).toBe('chrome');
+    expect(udpV6.localPort).toBe(5353);
+    expect(udpV6.remotePort).toBeNull();
+  });
+
+  it('parses ping output across macOS, Windows English, Windows Chinese, and 100% loss', () => {
+    const macPing = `
+PING 1.1.1.1 (1.1.1.1): 56 data bytes
+64 bytes from 1.1.1.1: icmp_seq=0 ttl=57 time=11.420 ms
+--- 1.1.1.1 ping statistics ---
+4 packets transmitted, 4 packets received, 0.0% packet loss
+round-trip min/avg/max/stddev = 11.420/12.505/14.110/0.980 ms
+`;
+    const macParsed = parsePingOutput(macPing, 'darwin');
+    expect(macParsed.reachable).toBe(true);
+    expect(macParsed.transmitted).toBe(4);
+    expect(macParsed.received).toBe(4);
+    expect(macParsed.lossPercent).toBe(0);
+    expect(macParsed.minMs).toBe(11.42);
+    expect(macParsed.avgMs).toBe(12.51);
+    expect(macParsed.maxMs).toBe(14.11);
+
+    const winEnPing = `
+Pinging 1.1.1.1 with 32 bytes of data:
+Ping statistics for 1.1.1.1:
+    Packets: Sent = 4, Received = 3, Lost = 1 (25% loss),
+Approximate round trip times in milli-seconds:
+    Minimum = 12ms, Maximum = 18ms, Average = 14ms
+`;
+    const winEnParsed = parsePingOutput(winEnPing, 'win32');
+    expect(winEnParsed.reachable).toBe(true);
+    expect(winEnParsed.transmitted).toBe(4);
+    expect(winEnParsed.received).toBe(3);
+    expect(winEnParsed.lossPercent).toBe(25);
+    expect(winEnParsed.minMs).toBe(12);
+    expect(winEnParsed.avgMs).toBe(14);
+    expect(winEnParsed.maxMs).toBe(18);
+
+    const winZhPing = `
+1.1.1.1 的 Ping 统计信息:
+    数据包: 已发送 = 4，已接收 = 4，丢失 = 0 (0% 丢失)，
+往返行程的估计时间(以毫秒为单位):
+    最短 = 10ms，最长 = 16ms，平均 = 13ms
+`;
+    const winZhParsed = parsePingOutput(winZhPing, 'win32');
+    expect(winZhParsed.reachable).toBe(true);
+    expect(winZhParsed.transmitted).toBe(4);
+    expect(winZhParsed.received).toBe(4);
+    expect(winZhParsed.lossPercent).toBe(0);
+    expect(winZhParsed.minMs).toBe(10);
+    expect(winZhParsed.avgMs).toBe(13);
+    expect(winZhParsed.maxMs).toBe(16);
+
+    const lossPing = `
+--- 192.0.2.1 ping statistics ---
+4 packets transmitted, 0 packets received, 100.0% packet loss
+`;
+    const lossParsed = parsePingOutput(lossPing, 'darwin');
+    expect(lossParsed.reachable).toBe(false);
+    expect(lossParsed.transmitted).toBe(4);
+    expect(lossParsed.received).toBe(0);
+    expect(lossParsed.lossPercent).toBe(100);
+    expect(lossParsed.avgMs).toBeNull();
+  });
+
+  it('parses macOS scutil --proxy configuration', () => {
+    const enabledProxy = parseMacScutilProxy(`
+<dictionary> {
+  ExceptionsList : <array> {
+    0 : 127.0.0.1
+    1 : localhost
+  }
+  HTTPEnable : 1
+  HTTPPort : 7890
+  HTTPProxy : 127.0.0.1
+  HTTPSEnable : 1
+  HTTPSPort : 7890
+  HTTPSProxy : 127.0.0.1
+  SOCKSEnable : 1
+  SOCKSPort : 7891
+  SOCKSProxy : 127.0.0.1
+}
+`);
+    expect(enabledProxy.enabled).toBe(true);
+    expect(enabledProxy.source).toBe('macos-scutil');
+    expect(enabledProxy.httpProxy).toBe('http://127.0.0.1:7890');
+    expect(enabledProxy.httpsProxy).toBe('http://127.0.0.1:7890');
+    expect(enabledProxy.socksProxy).toBe('socks5://127.0.0.1:7891');
+    expect(enabledProxy.bypassList).toEqual(['127.0.0.1', 'localhost']);
+
+    const disabledProxy = parseMacScutilProxy(`
+<dictionary> {
+  HTTPEnable : 0
+  HTTPSEnable : 0
+  SOCKSEnable : 0
+}
+`);
+    expect(disabledProxy.enabled).toBe(false);
+    expect(disabledProxy.source).toBe('none');
+  });
+
+  it('collects live network environment and probes an ephemeral local TCP server', async () => {
+    const env = await getNetworkEnvironment();
+    expect(env.hostname.length).toBeGreaterThan(0);
+    expect(env.interfaces.length).toBeGreaterThan(0);
+    expect(Array.isArray(env.dnsServers)).toBe(true);
+    expect(env.capturedAt).toBeGreaterThan(0);
+
+    const server = net.createServer((socket) => {
+      socket.end();
+    });
+
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', () => resolve());
+    });
+
+    const address = server.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+    expect(port).toBeGreaterThan(0);
+
+    try {
+      const openResult = await probeTcpPort('127.0.0.1', port, 2000);
+      expect(openResult.reachable).toBe(true);
+      expect(openResult.resolvedIp).toBe('127.0.0.1');
+      expect(openResult.latencyMs).not.toBeNull();
+      expect(openResult.latencyMs!).toBeGreaterThan(0);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+
+    // After closing, probing the same port should cleanly report unreachable
+    const closedResult = await probeTcpPort('127.0.0.1', port, 1500);
+    expect(closedResult.reachable).toBe(false);
+    expect(closedResult.latencyMs).toBeNull();
   });
 });
