@@ -256,10 +256,14 @@ export interface OrganizeUndoResult {
   failed: Array<{ from: string; to: string; error: string }>;
 }
 
+export type PetSkin = 'cat' | 'orb' | 'pill';
+
 export interface AppSettings {
   minimizeToTray: boolean;
   showTrayStats: boolean;
   showDesktopPet: boolean;
+  petSkin: PetSkin;
+  petLocked: boolean;
   petPosition?: { x: number; y: number };
   deleteMode: DeleteMode;
   theme: 'light' | 'dark' | 'system';

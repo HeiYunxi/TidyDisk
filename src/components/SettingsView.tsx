@@ -85,6 +85,48 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         <div className="row-between">
           <div>
+            <div style={{ fontWeight: 600 }}>桌宠外观皮肤</div>
+            <div className="muted" style={{ fontSize: 12.5 }}>
+              也可直接右键点击桌宠快速切换皮肤
+            </div>
+          </div>
+          <div className="pill-tabs">
+            <button
+              className={`pill-tab ${draft.petSkin === 'cat' ? 'active' : ''}`}
+              onClick={() => setDraft({ ...draft, petSkin: 'cat' })}
+            >
+              小猫盘灵
+            </button>
+            <button
+              className={`pill-tab ${draft.petSkin === 'orb' ? 'active' : ''}`}
+              onClick={() => setDraft({ ...draft, petSkin: 'orb' })}
+            >
+              能量光球
+            </button>
+            <button
+              className={`pill-tab ${draft.petSkin === 'pill' ? 'active' : ''}`}
+              onClick={() => setDraft({ ...draft, petSkin: 'pill' })}
+            >
+              极简胶囊
+            </button>
+          </div>
+        </div>
+
+        <div className="row-between">
+          <div>
+            <div style={{ fontWeight: 600 }}>锁定桌宠位置</div>
+            <div className="muted" style={{ fontSize: 12.5 }}>
+              开启后固定在当前屏幕坐标，防止日常操作误拖
+            </div>
+          </div>
+          <button
+            className={`switch ${draft.petLocked ? 'on' : ''}`}
+            onClick={() => setDraft({ ...draft, petLocked: !draft.petLocked })}
+          />
+        </div>
+
+        <div className="row-between">
+          <div>
             <div style={{ fontWeight: 600 }}>关闭主窗口时最小化到系统托盘 / 顶部菜单栏</div>
             <div className="muted" style={{ fontSize: 12.5 }}>
               开启后，关闭窗口不会彻底退出，可随时在托盘查看内存与磁盘剩余空间

@@ -469,17 +469,58 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('pet:setPosition', (_e, x: number, y: number) => {
     if (!petWindow || petWindow.isDestroyed()) return;
+    if (currentSettings.petLocked) return;
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     petWindow.setPosition(Math.round(x), Math.round(y), false);
   });
 
   ipcMain.handle('pet:contextMenu', () => {
     if (!petWindow || petWindow.isDestroyed()) return;
+    const setSkin = async (skin: AppSettings['petSkin']) => {
+      currentSettings = await settingsStore.save({ ...currentSettings, petSkin: skin });
+      broadcastSettings();
+    };
     const menu = Menu.buildFromTemplate([
       { label: '打开 TidyDisk 主界面', click: () => showAndFocusWindow('dashboard') },
       { label: '去清理垃圾文件', click: () => showAndFocusWindow('cleaner') },
       { label: '空间分析', click: () => showAndFocusWindow('analyzer') },
       { label: '一键智能整理', click: () => showAndFocusWindow('organizer') },
+      { type: 'separator' },
+      {
+        label: '切换桌宠皮肤',
+        submenu: [
+          {
+            label: '小猫盘灵 (Cat)',
+            type: 'radio',
+            checked: currentSettings.petSkin === 'cat',
+            click: () => void setSkin('cat'),
+          },
+          {
+            label: '能量光球 (Orb)',
+            type: 'radio',
+            checked: currentSettings.petSkin === 'orb',
+            click: () => void setSkin('orb'),
+          },
+          {
+            label: '极简胶囊 (Pill)',
+            type: 'radio',
+            checked: currentSettings.petSkin === 'pill',
+            click: () => void setSkin('pill'),
+          },
+        ],
+      },
+      {
+        label: '锁定桌宠位置',
+        type: 'checkbox',
+        checked: currentSettings.petLocked,
+        click: async (item) => {
+          currentSettings = await settingsStore.save({
+            ...currentSettings,
+            petLocked: item.checked,
+          });
+          broadcastSettings();
+        },
+      },
       { type: 'separator' },
       {
         label: '隐藏桌宠（可在菜单栏/主界面重新开启）',

@@ -27,6 +27,8 @@ const FALLBACK_SETTINGS: AppSettings = {
   minimizeToTray: true,
   showTrayStats: true,
   showDesktopPet: true,
+  petSkin: 'cat',
+  petLocked: false,
   deleteMode: 'trash',
   theme: 'light',
   aiConfig: {
