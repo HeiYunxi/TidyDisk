@@ -25,6 +25,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
     dateFormat: 'YYYY-MM',
     debounceSeconds: 5,
   },
+  whitelistPaths: [],
+  customCleanerRules: [],
 };
 
 export class SettingsStore {
@@ -49,12 +51,18 @@ export class SettingsStore {
           ...DEFAULT_SETTINGS.watchConfig,
           ...(parsed.watchConfig || {}),
         },
+        whitelistPaths: Array.isArray(parsed.whitelistPaths) ? parsed.whitelistPaths : [],
+        customCleanerRules: Array.isArray(parsed.customCleanerRules)
+          ? parsed.customCleanerRules
+          : [],
       };
     } catch {
       return {
         ...DEFAULT_SETTINGS,
         aiConfig: { ...DEFAULT_SETTINGS.aiConfig },
         watchConfig: { ...DEFAULT_SETTINGS.watchConfig },
+        whitelistPaths: [],
+        customCleanerRules: [],
       };
     }
   }

@@ -4,6 +4,7 @@ import type {
   AppSettings,
   CleanExecutionResult,
   CleanScanSummary,
+  CleanupHistorySummary,
   DeleteMode,
   DevJunkProjectItem,
   DuplicateScanResult,
@@ -34,6 +35,7 @@ export interface TidyApi {
   scanCleanable: () => Promise<CleanScanSummary>;
   scanDevJunk: (rootDir: string) => Promise<DevJunkProjectItem[]>;
   executeCleanup: (paths: string[], mode: DeleteMode) => Promise<CleanExecutionResult>;
+  getCleanupHistory: () => Promise<CleanupHistorySummary>;
   analyzeDirectory: (rootPath: string) => Promise<AnalysisResult>;
   searchFiles: (query: FileSearchQuery) => Promise<FileSearchResult>;
   scanMedia: (query: MediaScanQuery) => Promise<MediaScanResult>;
@@ -75,6 +77,7 @@ const tidyApi: TidyApi = {
   scanCleanable: () => ipcRenderer.invoke('cleaner:scan'),
   scanDevJunk: (rootDir) => ipcRenderer.invoke('cleaner:scanDevJunk', rootDir),
   executeCleanup: (paths, mode) => ipcRenderer.invoke('cleaner:execute', paths, mode),
+  getCleanupHistory: () => ipcRenderer.invoke('cleaner:history'),
   analyzeDirectory: (rootPath) => ipcRenderer.invoke('analyzer:scan', rootPath),
   searchFiles: (query) => ipcRenderer.invoke('search:files', query),
   scanMedia: (query) => ipcRenderer.invoke('media:scan', query),

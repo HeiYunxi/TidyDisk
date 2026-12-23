@@ -50,6 +50,8 @@ const FALLBACK_SETTINGS: AppSettings = {
     dateFormat: 'YYYY-MM',
     debounceSeconds: 5,
   },
+  whitelistPaths: [],
+  customCleanerRules: [],
 };
 
 export function App() {
@@ -218,7 +220,16 @@ export function App() {
           {activeTab === 'cleaner' && (
             <CleanerView
               deleteMode={settings.deleteMode}
+              whitelistPaths={settings.whitelistPaths || []}
+              customRules={settings.customCleanerRules || []}
               onChangeDeleteMode={handleDeleteModeChange}
+              onUpdateCleanerConfig={(whitelistPaths, customCleanerRules) =>
+                handleSaveSettings({
+                  ...settings,
+                  whitelistPaths,
+                  customCleanerRules,
+                })
+              }
               onCleaned={() => void fetchSnapshot()}
             />
           )}

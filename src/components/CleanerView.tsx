@@ -4,20 +4,30 @@ import {
   ChevronDown,
   ChevronRight,
   Code2,
+  Copy,
+  Download,
   FolderOpen,
+  FolderPlus,
   FolderSearch,
+  Plus,
   RefreshCw,
+  Shield,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
+  Upload,
+  X,
 } from 'lucide-react';
 import type {
   CleanerCategory,
+  CleanerRule,
   CleanExecutionResult,
   CleanScanSummary,
   DeleteMode,
   DevJunkProjectItem,
+  RiskLevel,
 } from '../types/electron';
 import {
   CLEANER_CATEGORY_LABELS,
@@ -29,16 +39,34 @@ import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
 interface CleanerViewProps {
   deleteMode: DeleteMode;
+  whitelistPaths: string[];
+  customRules: CleanerRule[];
   onChangeDeleteMode: (mode: DeleteMode) => void;
+  onUpdateCleanerConfig: (
+    whitelistPaths: string[],
+    customCleanerRules: CleanerRule[]
+  ) => Promise<void>;
   onCleaned: () => void;
 }
 
+const VALID_CATEGORIES = new Set<CleanerCategory>([
+  'system',
+  'browser',
+  'developer',
+  'downloads',
+  'logs',
+]);
+const VALID_RISKS = new Set<RiskLevel>(['safe', 'moderate', 'caution']);
+
 export const CleanerView: React.FC<CleanerViewProps> = ({
   deleteMode,
+  whitelistPaths,
+  customRules,
   onChangeDeleteMode,
+  onUpdateCleanerConfig,
   onCleaned,
 }) => {
-  const [subTab, setSubTab] = useState<'rules' | 'dev'>('rules');
+  const [subTab, setSubTab] = useState<'rules' | 'dev' | 'config'>('rules');
   const [scanning, setScanning] = useState(false);
   const [scanResult, setScanResult] = useState<CleanScanSummary | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<CleanerCategory | 'all'>('all');
@@ -50,6 +78,22 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
   const [devScanning, setDevScanning] = useState(false);
   const [devItems, setDevItems] = useState<DevJunkProjectItem[]>([]);
   const [selectedDevPaths, setSelectedDevPaths] = useState<Set<string>>(new Set());
+
+  // Whitelist & custom rules manager
+  const [whitelistInput, setWhitelistInput] = useState('');
+  const [ruleName, setRuleName] = useState('');
+  const [rulePath, setRulePath] = useState('');
+  const [ruleRisk, setRuleRisk] = useState<RiskLevel>('moderate');
+  const [ruleCategory, setRuleCategory] = useState<CleanerCategory>('system');
+  const [ruleDesc, setRuleDesc] = useState('');
+  const [ruleCleanContentsOnly, setRuleCleanContentsOnly] = useState(true);
+  const [configNotice, setConfigNotice] = useState<{
+    kind: 'success' | 'danger' | 'info';
+    text: string;
+  } | null>(null);
+  const [jsonPanelMode, setJsonPanelMode] = useState<'closed' | 'export' | 'import'>('closed');
+  const [jsonImportText, setJsonImportText] = useState('');
+  const [savingConfig, setSavingConfig] = useState(false);
 
   // Delete confirmation & feedback
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -171,6 +215,200 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
     }
   };
 
+  const showNotice = (kind: 'success' | 'danger' | 'info', text: string) => {
+    setConfigNotice({ kind, text });
+  };
+
+  const saveConfig = async (
+    nextWhitelist: string[],
+    nextCustomRules: CleanerRule[],
+    successMsg: string
+  ) => {
+    setSavingConfig(true);
+    try {
+      await onUpdateCleanerConfig(nextWhitelist, nextCustomRules);
+      showNotice('success', successMsg);
+    } catch (err) {
+      showNotice('danger', err instanceof Error ? err.message : '保存配置失败');
+    } finally {
+      setSavingConfig(false);
+    }
+  };
+
+  const handleBrowseWhitelist = async () => {
+    const picked = await window.tidyApi.selectFolder();
+    if (!picked) return;
+    const trimmed = picked.trim();
+    if (!trimmed) return;
+    if (whitelistPaths.includes(trimmed)) {
+      showNotice('info', '该目录已在白名单中');
+      return;
+    }
+    await saveConfig([...whitelistPaths, trimmed], customRules, `已添加白名单保护目录：${trimmed}`);
+  };
+
+  const handleAddWhitelistInput = async () => {
+    const trimmed = whitelistInput.trim();
+    if (!trimmed) return;
+    if (whitelistPaths.includes(trimmed)) {
+      showNotice('info', '该目录已在白名单中');
+      return;
+    }
+    setWhitelistInput('');
+    await saveConfig([...whitelistPaths, trimmed], customRules, `已添加白名单保护目录：${trimmed}`);
+  };
+
+  const handleRemoveWhitelist = async (target: string) => {
+    const next = whitelistPaths.filter((p) => p !== target);
+    await saveConfig(next, customRules, '已从白名单移除该目录');
+  };
+
+  const handleBrowseRulePath = async () => {
+    const picked = await window.tidyApi.selectFolder(rulePath || undefined);
+    if (picked) setRulePath(picked);
+  };
+
+  const handleAddCustomRule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = ruleName.trim();
+    const cleanPath = rulePath.trim();
+    if (!cleanName || !cleanPath) {
+      showNotice('danger', '请填写规则名称并选择目标目录路径');
+      return;
+    }
+    const newRule: CleanerRule = {
+      id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: cleanName,
+      description: ruleDesc.trim() || `自定义清理目录：${cleanPath}`,
+      category: ruleCategory,
+      risk: ruleRisk,
+      platforms: ['darwin', 'win32', 'linux'],
+      paths: [cleanPath],
+      cleanContentsOnly: ruleCleanContentsOnly,
+    };
+    await saveConfig(whitelistPaths, [...customRules, newRule], `已新增自定义规则「${cleanName}」`);
+    setRuleName('');
+    setRulePath('');
+    setRuleDesc('');
+  };
+
+  const handleRemoveCustomRule = async (ruleId: string) => {
+    const next = customRules.filter((r) => r.id !== ruleId);
+    await saveConfig(whitelistPaths, next, '已删除自定义清理规则');
+  };
+
+  const exportedJson = useMemo(
+    () =>
+      JSON.stringify(
+        {
+          whitelistPaths,
+          customCleanerRules: customRules,
+        },
+        null,
+        2
+      ),
+    [whitelistPaths, customRules]
+  );
+
+  const handleCopyExportJson = async () => {
+    try {
+      await navigator.clipboard.writeText(exportedJson);
+      showNotice('success', '已复制规则与白名单 JSON 到剪贴板');
+    } catch {
+      showNotice('info', '请手动全选下方文本框中的 JSON 进行复制');
+    }
+  };
+
+  const handleImportJson = async () => {
+    const raw = jsonImportText.trim();
+    if (!raw) {
+      showNotice('danger', '请粘贴有效的 JSON 内容');
+      return;
+    }
+    try {
+      const parsed = JSON.parse(raw);
+      let importedWhitelist: string[] = [];
+      let rawRules: unknown[] = [];
+
+      if (Array.isArray(parsed)) {
+        rawRules = parsed;
+      } else if (parsed && typeof parsed === 'object') {
+        const obj = parsed as { whitelistPaths?: unknown; customCleanerRules?: unknown };
+        if (Array.isArray(obj.whitelistPaths)) {
+          importedWhitelist = obj.whitelistPaths
+            .filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
+            .map((p) => p.trim());
+        }
+        if (Array.isArray(obj.customCleanerRules)) {
+          rawRules = obj.customCleanerRules;
+        }
+      } else {
+        throw new Error('JSON 须为规则数组或包含 whitelistPaths / customCleanerRules 的对象');
+      }
+
+      const normalizedRules: CleanerRule[] = [];
+      for (const item of rawRules) {
+        if (!item || typeof item !== 'object') continue;
+        const r = item as Partial<CleanerRule>;
+        const name = typeof r.name === 'string' ? r.name.trim() : '';
+        const paths = Array.isArray(r.paths)
+          ? r.paths.filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
+          : [];
+        if (!name || paths.length === 0) continue;
+        normalizedRules.push({
+          id:
+            typeof r.id === 'string' && r.id.trim()
+              ? r.id.trim()
+              : `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          name,
+          description:
+            typeof r.description === 'string' && r.description.trim()
+              ? r.description.trim()
+              : `自定义清理目录：${paths[0]}`,
+          category:
+            r.category && VALID_CATEGORIES.has(r.category) ? r.category : 'system',
+          risk: r.risk && VALID_RISKS.has(r.risk) ? r.risk : 'moderate',
+          platforms:
+            Array.isArray(r.platforms) && r.platforms.length > 0
+              ? r.platforms
+              : ['darwin', 'win32', 'linux'],
+          paths,
+          cleanContentsOnly: r.cleanContentsOnly !== false,
+          extensions: Array.isArray(r.extensions) ? r.extensions : undefined,
+          olderThanDays:
+            typeof r.olderThanDays === 'number' && r.olderThanDays > 0
+              ? r.olderThanDays
+              : undefined,
+        });
+      }
+
+      if (importedWhitelist.length === 0 && normalizedRules.length === 0) {
+        showNotice('danger', '未在 JSON 中找到有效的白名单路径或自定义规则');
+        return;
+      }
+
+      const mergedWhitelist = Array.from(new Set([...whitelistPaths, ...importedWhitelist]));
+      const existingRuleIds = new Set(customRules.map((r) => r.id));
+      const mergedRules = [
+        ...customRules,
+        ...normalizedRules.filter((r) => !existingRuleIds.has(r.id)),
+      ];
+
+      await saveConfig(
+        mergedWhitelist,
+        mergedRules,
+        `导入成功：合并 ${importedWhitelist.length} 条白名单、${normalizedRules.length} 条自定义规则`
+      );
+      setJsonImportText('');
+      setJsonPanelMode('closed');
+    } catch (err) {
+      showNotice(
+        'danger',
+        `JSON 解析失败：${err instanceof Error ? err.message : String(err)}`
+      );
+    }
+  };
+
   return (
     <div className="stack-md">
       {/* Header Controls */}
@@ -187,6 +425,15 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
             onClick={() => setSubTab('dev')}
           >
             项目构建产物 (node_modules / target)
+          </button>
+          <button
+            className={`pill-tab ${subTab === 'config' ? 'active' : ''}`}
+            onClick={() => setSubTab('config')}
+          >
+            规则与白名单
+            {whitelistPaths.length + customRules.length > 0
+              ? ` (${whitelistPaths.length + customRules.length})`
+              : ''}
           </button>
         </div>
 
@@ -215,7 +462,7 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
             />
           </div>
 
-          {subTab === 'rules' ? (
+          {subTab === 'rules' && (
             <button
               className="btn btn-primary"
               onClick={handleScanRules}
@@ -224,7 +471,8 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
               <RefreshCw size={15} className={scanning ? 'spin' : ''} />
               {scanning ? '正在扫描...' : scanResult ? '重新扫描' : '开始扫描可清理项'}
             </button>
-          ) : (
+          )}
+          {subTab === 'dev' && (
             <button
               className="btn btn-primary"
               onClick={handlePickAndScanDev}
@@ -232,6 +480,19 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
             >
               <FolderSearch size={15} />
               {devScanning ? '正在扫描目录...' : '选择代码目录扫描'}
+            </button>
+          )}
+          {subTab === 'config' && (
+            <button
+              className="btn btn-primary"
+              onClick={() => {
+                setSubTab('rules');
+                void handleScanRules();
+              }}
+              disabled={scanning}
+            >
+              <RefreshCw size={15} />
+              应用并重新扫描
             </button>
           )}
         </div>
@@ -577,6 +838,399 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
               </table>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Custom Rules & Whitelist Sub-tab */}
+      {subTab === 'config' && (
+        <div className="stack-md">
+          {configNotice && (
+            <div className={`banner banner-${configNotice.kind}`}>
+              <span>{configNotice.text}</span>
+              <button
+                className="btn btn-sm btn-ghost"
+                onClick={() => setConfigNotice(null)}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
+          {/* Path Whitelist Protection Section */}
+          <div className="card stack-sm">
+            <div className="card-header" style={{ marginBottom: 4 }}>
+              <div>
+                <div className="card-title">
+                  <Shield size={17} color="var(--success)" />
+                  清理路径白名单保护
+                  <span className="badge badge-safe">{whitelistPaths.length} 条</span>
+                </div>
+                <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
+                  白名单中的目录及其子文件将在缓存扫描与构建垃圾扫描中自动跳过，并在清理执行层强制拦截，防止误删。
+                </div>
+              </div>
+              <button
+                className="btn btn-sm btn-primary"
+                disabled={savingConfig}
+                onClick={handleBrowseWhitelist}
+              >
+                <FolderPlus size={14} />
+                浏览并加入白名单
+              </button>
+            </div>
+
+            <div className="row" style={{ gap: 8 }}>
+              <input
+                className="input mono"
+                value={whitelistInput}
+                onChange={(e) => setWhitelistInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleAddWhitelistInput();
+                  }
+                }}
+                placeholder="输入需要保护的目录路径（支持 ~ 或绝对路径），如 ~/Library/Caches/ImportantApp"
+              />
+              <button
+                className="btn"
+                disabled={!whitelistInput.trim() || savingConfig}
+                onClick={handleAddWhitelistInput}
+              >
+                <Plus size={14} />
+                添加路径
+              </button>
+            </div>
+
+            {whitelistPaths.length === 0 ? (
+              <div
+                className="muted"
+                style={{
+                  padding: '18px 14px',
+                  textAlign: 'center',
+                  border: '1px dashed var(--border)',
+                  borderRadius: 10,
+                  fontSize: 12.5,
+                }}
+              >
+                暂未配置白名单目录。可将不想被自动扫描清理的缓存目录、项目目录加入此处。
+              </div>
+            ) : (
+              <table className="list-table">
+                <tbody>
+                  {whitelistPaths.map((p) => (
+                    <tr key={p}>
+                      <td style={{ width: 28 }}>
+                        <ShieldCheck size={15} color="var(--success)" />
+                      </td>
+                      <td>
+                        <div className="mono truncate" title={p}>
+                          {p}
+                        </div>
+                      </td>
+                      <td style={{ width: 88, textAlign: 'right' }}>
+                        <div className="row" style={{ justifyContent: 'flex-end', gap: 4 }}>
+                          <button
+                            className="btn btn-ghost btn-icon"
+                            title="在文件夹中显示"
+                            onClick={() => window.tidyApi.showItemInFolder(p)}
+                          >
+                            <FolderOpen size={14} />
+                          </button>
+                          <button
+                            className="btn btn-ghost btn-icon"
+                            title="从白名单移除"
+                            disabled={savingConfig}
+                            onClick={() => void handleRemoveWhitelist(p)}
+                          >
+                            <Trash2 size={14} color="var(--danger)" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          {/* Custom Cleaner Rules Section */}
+          <div className="card stack-md">
+            <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
+              <div>
+                <div className="card-title">
+                  <SlidersHorizontal size={17} color="var(--accent)" />
+                  自定义清理规则
+                  <span className="badge badge-info">{customRules.length} 条</span>
+                </div>
+                <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
+                  添加你常用的软件临时目录或工作区缓存路径，扫描时将与内置规则合并展示。支持 JSON 导入/导出分享规则。
+                </div>
+              </div>
+
+              <div className="row" style={{ gap: 8 }}>
+                <button
+                  className={`btn btn-sm ${jsonPanelMode === 'export' ? 'btn-primary' : ''}`}
+                  onClick={() =>
+                    setJsonPanelMode(jsonPanelMode === 'export' ? 'closed' : 'export')
+                  }
+                >
+                  <Download size={13} />
+                  导出 JSON
+                </button>
+                <button
+                  className={`btn btn-sm ${jsonPanelMode === 'import' ? 'btn-primary' : ''}`}
+                  onClick={() =>
+                    setJsonPanelMode(jsonPanelMode === 'import' ? 'closed' : 'import')
+                  }
+                >
+                  <Upload size={13} />
+                  导入 JSON
+                </button>
+              </div>
+            </div>
+
+            {/* Inline JSON Export / Import Drawer */}
+            {jsonPanelMode === 'export' && (
+              <div
+                className="stack-sm"
+                style={{
+                  padding: 14,
+                  borderRadius: 10,
+                  background: 'var(--bg-subtle)',
+                  border: '1px solid var(--border)',
+                }}
+              >
+                <div className="row-between">
+                  <strong style={{ fontSize: 13 }}>当前白名单与自定义规则 JSON</strong>
+                  <div className="row" style={{ gap: 6 }}>
+                    <button className="btn btn-sm btn-primary" onClick={handleCopyExportJson}>
+                      <Copy size={13} />
+                      复制 JSON
+                    </button>
+                    <button
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => setJsonPanelMode('closed')}
+                    >
+                      收起
+                    </button>
+                  </div>
+                </div>
+                <textarea
+                  className="textarea mono"
+                  readOnly
+                  value={exportedJson}
+                  style={{ minHeight: 140 }}
+                />
+              </div>
+            )}
+
+            {jsonPanelMode === 'import' && (
+              <div
+                className="stack-sm"
+                style={{
+                  padding: 14,
+                  borderRadius: 10,
+                  background: 'var(--bg-subtle)',
+                  border: '1px solid var(--border)',
+                }}
+              >
+                <div className="row-between">
+                  <strong style={{ fontSize: 13 }}>
+                    粘贴规则 JSON（支持导出对象或 CleanerRule[] 数组）
+                  </strong>
+                  <button
+                    className="btn btn-sm btn-ghost"
+                    onClick={() => setJsonPanelMode('closed')}
+                  >
+                    取消
+                  </button>
+                </div>
+                <textarea
+                  className="textarea mono"
+                  value={jsonImportText}
+                  onChange={(e) => setJsonImportText(e.target.value)}
+                  placeholder='{"whitelistPaths": ["/path/to/keep"], "customCleanerRules": [{"name": "我的临时缓存", "paths": ["~/tmp"], "risk": "safe"}]}'
+                  style={{ minHeight: 130 }}
+                />
+                <div className="row" style={{ justifyContent: 'flex-end' }}>
+                  <button
+                    className="btn btn-sm btn-primary"
+                    disabled={!jsonImportText.trim() || savingConfig}
+                    onClick={handleImportJson}
+                  >
+                    <Upload size={13} />
+                    确认导入并合并保存
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Add Custom Rule Form */}
+            <form
+              onSubmit={handleAddCustomRule}
+              className="stack-sm"
+              style={{
+                padding: 14,
+                borderRadius: 10,
+                background: 'var(--bg-app)',
+                border: '1px solid var(--border)',
+              }}
+            >
+              <div className="grid-2" style={{ gap: 10 }}>
+                <div className="stack-sm" style={{ gap: 5 }}>
+                  <label style={{ fontSize: 12, fontWeight: 600 }}>规则名称 *</label>
+                  <input
+                    className="input"
+                    value={ruleName}
+                    onChange={(e) => setRuleName(e.target.value)}
+                    placeholder="例如：微信临时缓存 / Figma 导出暂存"
+                  />
+                </div>
+                <div className="grid-2" style={{ gap: 10 }}>
+                  <div className="stack-sm" style={{ gap: 5 }}>
+                    <label style={{ fontSize: 12, fontWeight: 600 }}>风险等级</label>
+                    <select
+                      className="select"
+                      value={ruleRisk}
+                      onChange={(e) => setRuleRisk(e.target.value as RiskLevel)}
+                    >
+                      <option value="safe">安全可清 (safe)</option>
+                      <option value="moderate">建议核对 (moderate)</option>
+                      <option value="caution">谨慎清理 (caution)</option>
+                    </select>
+                  </div>
+                  <div className="stack-sm" style={{ gap: 5 }}>
+                    <label style={{ fontSize: 12, fontWeight: 600 }}>所属分类</label>
+                    <select
+                      className="select"
+                      value={ruleCategory}
+                      onChange={(e) => setRuleCategory(e.target.value as CleanerCategory)}
+                    >
+                      {(Object.keys(CLEANER_CATEGORY_LABELS) as CleanerCategory[]).map((cat) => (
+                        <option key={cat} value={cat}>
+                          {CLEANER_CATEGORY_LABELS[cat]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div className="stack-sm" style={{ gap: 5 }}>
+                <label style={{ fontSize: 12, fontWeight: 600 }}>目标目录路径 *</label>
+                <div className="row" style={{ gap: 8 }}>
+                  <input
+                    className="input mono"
+                    value={rulePath}
+                    onChange={(e) => setRulePath(e.target.value)}
+                    placeholder="点击右侧浏览目录或手动输入路径，如 ~/Downloads/TempExports"
+                  />
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={handleBrowseRulePath}
+                  >
+                    <FolderSearch size={14} />
+                    选择目录
+                  </button>
+                </div>
+              </div>
+
+              <div className="stack-sm" style={{ gap: 5 }}>
+                <label style={{ fontSize: 12, fontWeight: 600 }}>规则说明（可选）</label>
+                <input
+                  className="input"
+                  value={ruleDesc}
+                  onChange={(e) => setRuleDesc(e.target.value)}
+                  placeholder="简要描述该目录用途与清理影响，方便后续核对"
+                />
+              </div>
+
+              <div className="row-between" style={{ flexWrap: 'wrap', gap: 8, marginTop: 2 }}>
+                <label
+                  className="row"
+                  style={{ gap: 7, fontSize: 12.5, cursor: 'pointer', color: 'var(--text-secondary)' }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={ruleCleanContentsOnly}
+                    onChange={(e) => setRuleCleanContentsOnly(e.target.checked)}
+                  />
+                  仅清理目录内的子文件/子文件夹（保留该根目录本身）
+                </label>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={!ruleName.trim() || !rulePath.trim() || savingConfig}
+                >
+                  <Plus size={15} />
+                  添加自定义规则
+                </button>
+              </div>
+            </form>
+
+            {/* Custom Rules List */}
+            {customRules.length === 0 ? (
+              <div
+                className="muted"
+                style={{
+                  padding: '18px 14px',
+                  textAlign: 'center',
+                  border: '1px dashed var(--border)',
+                  borderRadius: 10,
+                  fontSize: 12.5,
+                }}
+              >
+                暂未添加自定义清理规则。填写上方表单即可扩展专属扫描目录。
+              </div>
+            ) : (
+              <div className="stack-sm">
+                {customRules.map((rule) => {
+                  const riskInfo = RISK_META[rule.risk] || RISK_META.moderate;
+                  return (
+                    <div
+                      key={rule.id}
+                      className="row-between"
+                      style={{
+                        padding: '12px 14px',
+                        borderRadius: 10,
+                        border: '1px solid var(--border)',
+                        background: 'var(--bg-app)',
+                        gap: 12,
+                      }}
+                    >
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div className="row-wrap" style={{ gap: 6 }}>
+                          <strong style={{ fontSize: 13.5 }}>{rule.name}</strong>
+                          <span className={`badge ${riskInfo.badgeClass}`}>
+                            {riskInfo.label}
+                          </span>
+                          <span className="badge badge-neutral">
+                            {CLEANER_CATEGORY_LABELS[rule.category] || rule.category}
+                          </span>
+                        </div>
+                        <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+                          {rule.description}
+                        </div>
+                        <div className="mono muted truncate" style={{ marginTop: 4 }}>
+                          {rule.paths.join(' · ')}
+                        </div>
+                      </div>
+                      <button
+                        className="btn btn-ghost btn-icon"
+                        title="删除自定义规则"
+                        disabled={savingConfig}
+                        onClick={() => void handleRemoveCustomRule(rule.id)}
+                      >
+                        <Trash2 size={14} color="var(--danger)" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       )}
 

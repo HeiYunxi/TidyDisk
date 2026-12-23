@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ArrowRight,
   Cpu,
@@ -7,12 +7,14 @@ import {
   MemoryStick,
   Monitor,
   RefreshCw,
+  Sparkles,
   Trash2,
+  Trophy,
   Copy,
 } from 'lucide-react';
-import type { SystemSnapshot } from '../types/electron';
+import type { CleanupHistorySummary, SystemSnapshot } from '../types/electron';
 import type { NavTab } from './Sidebar';
-import { formatBytes, formatUptime } from '../utils/format';
+import { formatBytes, formatDateTime, formatUptime } from '../utils/format';
 import { ProcessMonitorCard } from './ProcessMonitorCard';
 
 interface DashboardViewProps {
@@ -118,6 +120,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigate,
   onAnalyzePath,
 }) => {
+  const [cleanupHistory, setCleanupHistory] = useState<CleanupHistorySummary | null>(null);
+
+  const fetchCleanupHistory = useCallback(async () => {
+    try {
+      const summary = await window.tidyApi.getCleanupHistory();
+      setCleanupHistory(summary);
+    } catch {
+      // Ignore transient IPC errors
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchCleanupHistory();
+  }, [fetchCleanupHistory]);
+
+  const handleRefreshAll = () => {
+    onRefresh();
+    void fetchCleanupHistory();
+  };
+
   if (!snapshot) {
     return (
       <div className="empty-state">
@@ -128,6 +150,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   }
 
   const { memory, cpu, disks } = snapshot;
+  const recentCleanups = (cleanupHistory?.recent || []).slice(0, 5);
+  const maxRecentFreed = Math.max(
+    1,
+    ...recentCleanups.map((item) => item.freedBytes)
+  );
   const ramColor =
     memory.usagePercent > 85
       ? 'var(--danger)'
@@ -171,7 +198,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
         </div>
-        <button className="btn btn-sm" onClick={onRefresh}>
+        <button className="btn btn-sm" onClick={handleRefreshAll}>
           <RefreshCw size={14} />
           立即刷新
         </button>
@@ -317,8 +344,171 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
+      {/* Cleanup Space-Saved Scorecard */}
+      <div className="card stack-sm">
+        <div className="card-header" style={{ marginBottom: 4 }}>
+          <div className="card-title">
+            <Trophy size={17} color="#f59e0b" />
+            清理释放成绩单
+            {cleanupHistory && cleanupHistory.totalRuns > 0 && (
+              <span className="badge badge-safe">累计 {cleanupHistory.totalRuns} 次清理</span>
+            )}
+          </div>
+          <button className="btn btn-sm" onClick={() => onNavigate('cleaner')}>
+            <Sparkles size={13} color="var(--accent)" />
+            去扫描清理
+            <ArrowRight size={13} />
+          </button>
+        </div>
+
+        <div className="grid-3" style={{ gap: 12 }}>
+          <div
+            style={{
+              background: 'var(--bg-subtle)',
+              border: '1px solid var(--border)',
+              borderRadius: 11,
+              padding: '12px 14px',
+            }}
+          >
+            <div className="muted" style={{ fontSize: 12 }}>
+              累计释放磁盘空间
+            </div>
+            <div
+              style={{
+                fontSize: 22,
+                fontWeight: 750,
+                color: 'var(--success)',
+                marginTop: 2,
+              }}
+            >
+              {formatBytes(cleanupHistory?.lifetimeFreedBytes || 0)}
+            </div>
+          </div>
+
+          <div
+            style={{
+              background: 'var(--bg-subtle)',
+              border: '1px solid var(--border)',
+              borderRadius: 11,
+              padding: '12px 14px',
+            }}
+          >
+            <div className="muted" style={{ fontSize: 12 }}>
+              近 30 天释放空间
+            </div>
+            <div
+              style={{
+                fontSize: 22,
+                fontWeight: 750,
+                color: 'var(--accent)',
+                marginTop: 2,
+              }}
+            >
+              {formatBytes(cleanupHistory?.last30DaysFreedBytes || 0)}
+            </div>
+          </div>
+
+          <div
+            style={{
+              background: 'var(--bg-subtle)',
+              border: '1px solid var(--border)',
+              borderRadius: 11,
+              padding: '12px 14px',
+            }}
+          >
+            <div className="muted" style={{ fontSize: 12 }}>
+              累计清理项目数
+            </div>
+            <div style={{ fontSize: 22, fontWeight: 750, marginTop: 2 }}>
+              {(cleanupHistory?.totalDeletedItems || 0).toLocaleString()}{' '}
+              <span className="muted" style={{ fontSize: 12.5, fontWeight: 500 }}>
+                项
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {!cleanupHistory || cleanupHistory.totalRuns === 0 ? (
+          <div
+            className="row-between"
+            style={{
+              marginTop: 4,
+              padding: '12px 14px',
+              borderRadius: 10,
+              background: 'var(--bg-app)',
+              border: '1px dashed var(--border-strong)',
+              flexWrap: 'wrap',
+              gap: 10,
+            }}
+          >
+            <div className="muted" style={{ fontSize: 12.5 }}>
+              还没有清理记录。立即扫描系统缓存、浏览器垃圾与开发构建产物，开启你的空间瘦身记录！
+            </div>
+            <button
+              className="btn btn-sm btn-primary"
+              onClick={() => onNavigate('cleaner')}
+            >
+              <Trash2 size={13} />
+              去扫描清理
+            </button>
+          </div>
+        ) : (
+          <div className="stack-sm" style={{ gap: 7, marginTop: 4 }}>
+            <div className="muted" style={{ fontSize: 11.5 }}>
+              最近 {recentCleanups.length} 次清理释放趋势
+            </div>
+            {recentCleanups.map((entry) => {
+              const barPct = Math.max(4, Math.min(100, (entry.freedBytes / maxRecentFreed) * 100));
+              return (
+                <div
+                  key={entry.id}
+                  className="row"
+                  style={{ gap: 10, fontSize: 12.5 }}
+                >
+                  <span
+                    className="mono muted"
+                    style={{ width: 122, flexShrink: 0, fontSize: 11.5 }}
+                  >
+                    {formatDateTime(entry.timestamp)}
+                  </span>
+                  <span
+                    className={`badge ${
+                      entry.mode === 'permanent' ? 'badge-caution' : 'badge-safe'
+                    }`}
+                    style={{ width: 62, justifyContent: 'center', flexShrink: 0 }}
+                  >
+                    {entry.mode === 'permanent' ? '彻底删除' : '废纸篓'}
+                  </span>
+                  <div className="progress-track" style={{ height: 8, flex: 1 }}>
+                    <div
+                      className="progress-fill"
+                      style={{
+                        width: `${barPct}%`,
+                        background:
+                          entry.mode === 'permanent'
+                            ? 'linear-gradient(90deg, #f59e0b, #ef4444)'
+                            : 'linear-gradient(90deg, #10b981, #2563eb)',
+                      }}
+                    />
+                  </div>
+                  <strong style={{ width: 78, textAlign: 'right', flexShrink: 0 }}>
+                    {formatBytes(entry.freedBytes)}
+                  </strong>
+                  <span
+                    className="muted"
+                    style={{ width: 58, textAlign: 'right', flexShrink: 0, fontSize: 11.5 }}
+                  >
+                    {entry.deletedCount} 项
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
       {/* Running Programs & Processes Monitor */}
-      <ProcessMonitorCard onTerminated={onRefresh} />
+      <ProcessMonitorCard onTerminated={handleRefreshAll} />
 
       {/* Disk Volumes */}
       <div className="card">

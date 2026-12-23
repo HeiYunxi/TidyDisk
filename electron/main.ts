@@ -18,6 +18,8 @@ import { getQuickDirectories } from './core/platform';
 import { getSystemSnapshot } from './core/systemMonitor';
 import { getRunningProcesses, terminateProcesses } from './core/processMonitor';
 import { executeCleanup, scanCleanableFiles, scanDevJunkInDirectory } from './core/cleanerService';
+import { CLEANER_RULES } from './core/cleanerRules';
+import { CleanupHistoryStore } from './core/cleanupHistoryStore';
 import { analyzeDirectory } from './core/analyzerService';
 import { searchFiles } from './core/searchService';
 import { scanMedia } from './core/mediaService';
@@ -52,6 +54,7 @@ let currentSettings: AppSettings = { ...DEFAULT_SETTINGS };
 let lastWatcherStatusKey = '';
 
 let historyStore: OrganizeHistoryStore;
+let cleanupHistoryStore: CleanupHistoryStore;
 let settingsStore: SettingsStore;
 let watcherService: DirectoryWatcherService;
 
@@ -514,13 +517,32 @@ function registerIpcHandlers(): void {
   );
   ipcMain.handle('system:quickDirs', () => getQuickDirectories());
 
-  ipcMain.handle('cleaner:scan', () => scanCleanableFiles());
+  ipcMain.handle('cleaner:scan', () => {
+    const mergedRules = [...CLEANER_RULES, ...(currentSettings.customCleanerRules || [])];
+    return scanCleanableFiles(mergedRules, currentSettings.whitelistPaths || []);
+  });
   ipcMain.handle('cleaner:scanDevJunk', (_e, rootDir: string) =>
-    scanDevJunkInDirectory(rootDir)
+    scanDevJunkInDirectory(rootDir, 5, currentSettings.whitelistPaths || [])
   );
-  ipcMain.handle('cleaner:execute', (_e, paths: string[], mode: DeleteMode) =>
-    executeCleanup(paths, mode, (p) => shell.trashItem(p))
-  );
+  ipcMain.handle('cleaner:execute', async (_e, paths: string[], mode: DeleteMode) => {
+    const result = await executeCleanup(
+      paths,
+      mode,
+      (p) => shell.trashItem(p),
+      currentSettings.whitelistPaths || []
+    );
+    if (result.deletedCount > 0) {
+      await cleanupHistoryStore.record({
+        timestamp: result.timestamp,
+        mode: result.mode,
+        freedBytes: result.freedBytes,
+        deletedCount: result.deletedCount,
+        failedCount: result.failed.length,
+      });
+    }
+    return result;
+  });
+  ipcMain.handle('cleaner:history', () => cleanupHistoryStore.getSummary());
 
   ipcMain.handle('analyzer:scan', (_e, rootPath: string) => analyzeDirectory(rootPath));
   ipcMain.handle('search:files', (_e, query: FileSearchQuery) => searchFiles(query));
@@ -586,6 +608,12 @@ function registerIpcHandlers(): void {
       ...next,
       petPosition: next.petPosition ?? currentSettings.petPosition,
       watchConfig: next.watchConfig ?? currentSettings.watchConfig,
+      whitelistPaths: Array.isArray(next.whitelistPaths)
+        ? next.whitelistPaths
+        : currentSettings.whitelistPaths || [],
+      customCleanerRules: Array.isArray(next.customCleanerRules)
+        ? next.customCleanerRules
+        : currentSettings.customCleanerRules || [],
     });
 
     if (prevPet !== currentSettings.showDesktopPet) {
@@ -715,6 +743,7 @@ function registerIpcHandlers(): void {
 app.whenReady().then(async () => {
   const userDataDir = app.getPath('userData');
   historyStore = new OrganizeHistoryStore(userDataDir);
+  cleanupHistoryStore = new CleanupHistoryStore(userDataDir);
   settingsStore = new SettingsStore(userDataDir);
   currentSettings = await settingsStore.load();
 
