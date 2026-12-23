@@ -38,15 +38,17 @@ describe('platform & safety guards', () => {
   });
 
   it('protects critical macOS and Windows system paths', () => {
+    expect(isProtectedPath(os.homedir())).toBe(true);
+    expect(isProtectedPath(path.join(os.homedir(), 'Downloads'))).toBe(true);
+    expect(isProtectedPath(path.join(os.homedir(), 'Downloads', 'old.dmg'))).toBe(false);
+
     expect(isProtectedPath('/', 'darwin')).toBe(true);
     expect(isProtectedPath('/System/Library', 'darwin')).toBe(true);
     expect(isProtectedPath('/usr/bin', 'darwin')).toBe(true);
-    expect(isProtectedPath(os.homedir(), 'darwin')).toBe(true);
-    expect(isProtectedPath(path.join(os.homedir(), 'Downloads'), 'darwin')).toBe(true);
-    expect(isProtectedPath(path.join(os.homedir(), 'Downloads', 'old.dmg'), 'darwin')).toBe(false);
 
     expect(isProtectedPath('C:\\Windows\\System32', 'win32')).toBe(true);
     expect(isProtectedPath('C:\\Program Files\\App', 'win32')).toBe(true);
+    expect(isProtectedPath('C:\\Users\\demo\\Downloads\\app.exe', 'win32')).toBe(false);
   });
 });
 
