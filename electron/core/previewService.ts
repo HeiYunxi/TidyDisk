@@ -4,7 +4,12 @@ import path from 'path';
 import crypto from 'crypto';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
-import { FilePreviewInfo, PreviewKind } from './types';
+import {
+  FilePreviewInfo,
+  PreviewKind,
+  ThumbnailCachePruneResult,
+  ThumbnailCacheStats,
+} from './types';
 import { getPlatform } from './platform';
 
 const execFileAsync = promisify(execFile);
@@ -165,6 +170,8 @@ export async function getThumbnailFile(targetPath: string, size = 320): Promise<
   const cachedPath = path.join(cacheDir, `${key}${outExt}`);
 
   if (fs.existsSync(cachedPath)) {
+    const now = new Date();
+    void fs.promises.utimes(cachedPath, now, now).catch(() => {});
     return cachedPath;
   }
 
@@ -256,6 +263,8 @@ async function convertMacImageToJpeg(filePath: string, mtimeMs: number): Promise
     const outPath = path.join(cacheDir, `${hash}.jpg`);
 
     if (fs.existsSync(outPath)) {
+      const now = new Date();
+      void fs.promises.utimes(outPath, now, now).catch(() => {});
       return outPath;
     }
 
@@ -391,4 +400,147 @@ export async function getFilePreview(targetPath: string): Promise<FilePreviewInf
       error: err instanceof Error ? err.message : String(err),
     };
   }
+}
+
+interface CachedFileEntry {
+  path: string;
+  size: number;
+  mtimeMs: number;
+}
+
+export function getThumbnailCacheDirs(baseDir: string = os.tmpdir()): string[] {
+  return [
+    path.join(baseDir, 'tidydisk-thumb-cache'),
+    path.join(baseDir, 'tidydisk-preview-cache'),
+  ];
+}
+
+async function collectCacheFiles(cacheDirs: string[]): Promise<CachedFileEntry[]> {
+  const files: CachedFileEntry[] = [];
+
+  for (const dir of cacheDirs) {
+    let dirents: fs.Dirent[];
+    try {
+      dirents = await fs.promises.readdir(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+
+    const batchSize = 32;
+    for (let i = 0; i < dirents.length; i += batchSize) {
+      const batch = dirents.slice(i, i + batchSize);
+      const stats = await Promise.all(
+        batch.map(async (dirent): Promise<CachedFileEntry | null> => {
+          if (!dirent.isFile() || dirent.isSymbolicLink()) return null;
+          const fullPath = path.join(dir, dirent.name);
+          try {
+            const st = await fs.promises.lstat(fullPath);
+            if (!st.isFile() || st.isSymbolicLink()) return null;
+            return { path: fullPath, size: st.size, mtimeMs: st.mtimeMs };
+          } catch {
+            return null;
+          }
+        })
+      );
+      for (const entry of stats) {
+        if (entry) files.push(entry);
+      }
+    }
+  }
+
+  return files;
+}
+
+/**
+ * Returns total bytes and file count across TidyDisk thumbnail and preview caches.
+ */
+export async function getThumbnailCacheStats(
+  cacheDirs: string[] = getThumbnailCacheDirs()
+): Promise<ThumbnailCacheStats> {
+  const files = await collectCacheFiles(cacheDirs);
+  let totalBytes = 0;
+  for (const file of files) {
+    totalBytes += file.size;
+  }
+  return {
+    totalBytes,
+    fileCount: files.length,
+  };
+}
+
+/**
+ * Prunes thumbnail/preview caches using LRU (oldest `mtimeMs` first) beyond age or size caps.
+ */
+export async function pruneThumbnailCache(
+  maxBytes = 150 * 1024 * 1024,
+  maxAgeDays = 14,
+  cacheDirs: string[] = getThumbnailCacheDirs()
+): Promise<ThumbnailCachePruneResult> {
+  const files = await collectCacheFiles(cacheDirs);
+  if (files.length === 0) {
+    return { removedFiles: 0, freedBytes: 0 };
+  }
+
+  // Sort oldest first so expired and LRU files are pruned cleanly
+  files.sort((a, b) => a.mtimeMs - b.mtimeMs);
+
+  const now = Date.now();
+  const ageCutoff = maxAgeDays >= 0 ? now - maxAgeDays * 24 * 60 * 60 * 1000 : -Infinity;
+  let removedFiles = 0;
+  let freedBytes = 0;
+  const remaining: CachedFileEntry[] = [];
+
+  for (const file of files) {
+    if (file.mtimeMs < ageCutoff) {
+      try {
+        await fs.promises.unlink(file.path);
+        removedFiles += 1;
+        freedBytes += file.size;
+      } catch {
+        // Ignore race conditions if already deleted
+      }
+    } else {
+      remaining.push(file);
+    }
+  }
+
+  const effectiveMaxBytes = Math.max(0, maxBytes);
+  let remainingBytes = remaining.reduce((sum, f) => sum + f.size, 0);
+
+  for (const file of remaining) {
+    if (remainingBytes <= effectiveMaxBytes) break;
+    try {
+      await fs.promises.unlink(file.path);
+      removedFiles += 1;
+      freedBytes += file.size;
+      remainingBytes -= file.size;
+    } catch {
+      // Ignore transient deletion failures
+    }
+  }
+
+  return { removedFiles, freedBytes };
+}
+
+/**
+ * Clears all cached thumbnail and preview files from disk.
+ */
+export async function clearThumbnailCache(
+  cacheDirs: string[] = getThumbnailCacheDirs()
+): Promise<ThumbnailCachePruneResult> {
+  const files = await collectCacheFiles(cacheDirs);
+  let removedFiles = 0;
+  let freedBytes = 0;
+
+  for (const file of files) {
+    try {
+      await fs.promises.unlink(file.path);
+      removedFiles += 1;
+      freedBytes += file.size;
+    } catch {
+      // Ignore transient errors
+    }
+  }
+
+  return { removedFiles, freedBytes };
 }

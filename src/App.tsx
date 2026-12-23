@@ -19,7 +19,7 @@ import { SettingsView } from './components/SettingsView';
 const TAB_TITLES: Record<NavTab, string> = {
   dashboard: '系统实时监控与概览',
   search: '快速查找本地文件',
-  media: '图片与视频媒体库（跨目录平铺）',
+  media: '画廊（跨目录图片与视频）',
   cleaner: '可清理文件与构建垃圾扫描',
   analyzer: '磁盘空间占用与大文件分析',
   duplicates: '重复文件查重与空目录清理',
@@ -56,6 +56,7 @@ export function App() {
   const isMac = window.tidyApi?.platform === 'darwin';
 
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
+  const [visitedTabs, setVisitedTabs] = useState<Set<NavTab>>(() => new Set<NavTab>(['dashboard']));
   const [snapshot, setSnapshot] = useState<SystemSnapshot | null>(null);
   const [cpuHistory, setCpuHistory] = useState<number[]>([]);
   const [ramHistory, setRamHistory] = useState<number[]>([]);
@@ -63,29 +64,41 @@ export function App() {
   const [settings, setSettings] = useState<AppSettings>(FALLBACK_SETTINGS);
   const [analyzerTarget, setAnalyzerTarget] = useState<string>('');
 
+  const selectTab = useCallback((tab: NavTab) => {
+    setActiveTab(tab);
+    setVisitedTabs((prev) => {
+      if (prev.has(tab)) return prev;
+      const next = new Set(prev);
+      next.add(tab);
+      return next;
+    });
+  }, []);
+
+  const applySnapshot = useCallback((snap: SystemSnapshot) => {
+    setSnapshot(snap);
+    setCpuHistory((prev) => [...prev.slice(-29), snap.cpu.usagePercent]);
+    setRamHistory((prev) => [...prev.slice(-29), snap.memory.usagePercent]);
+  }, []);
+
   const fetchSnapshot = useCallback(async () => {
     try {
       const snap = await window.tidyApi.getSystemSnapshot();
-      setSnapshot(snap);
-      setCpuHistory((prev) => [...prev.slice(-29), snap.cpu.usagePercent]);
-      setRamHistory((prev) => [...prev.slice(-29), snap.memory.usagePercent]);
+      applySnapshot(snap);
     } catch {
       // Ignore transient errors
     }
-  }, []);
+  }, [applySnapshot]);
 
   useEffect(() => {
     void fetchSnapshot();
-    const timer = setInterval(() => {
-      void fetchSnapshot();
-    }, 2500);
+    const unsubSnapshot = window.tidyApi.onSystemSnapshot(applySnapshot);
 
     void window.tidyApi.getQuickDirectories().then(setQuickDirs);
     void window.tidyApi.getSettings().then(setSettings);
 
     const unsubscribe = window.tidyApi.onNavigate((tab) => {
       if (tab in TAB_TITLES) {
-        setActiveTab(tab as NavTab);
+        selectTab(tab as NavTab);
       }
     });
 
@@ -96,18 +109,18 @@ export function App() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setActiveTab('search');
+        selectTab('search');
       }
     };
     window.addEventListener('keydown', handleKeyDown);
 
     return () => {
-      clearInterval(timer);
+      unsubSnapshot();
       unsubscribe();
       unsubSettings();
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [fetchSnapshot]);
+  }, [applySnapshot, fetchSnapshot, selectTab]);
 
   useEffect(() => {
     document.documentElement.setAttribute(
@@ -133,14 +146,14 @@ export function App() {
   const handleAnalyzeFromDashboard = (mount: string) => {
     const fallbackHome = quickDirs.find((d) => d.id === 'home')?.path || mount;
     setAnalyzerTarget(mount || fallbackHome);
-    setActiveTab('analyzer');
+    selectTab('analyzer');
   };
 
   return (
     <div className="app-shell">
       <Sidebar
         activeTab={activeTab}
-        onSelectTab={setActiveTab}
+        onSelectTab={selectTab}
         snapshot={snapshot}
         isMac={isMac}
       />
@@ -165,7 +178,7 @@ export function App() {
               }`}
               title="点击前往设置修改默认清理安全模式"
               style={{ cursor: 'pointer' }}
-              onClick={() => setActiveTab('settings')}
+              onClick={() => selectTab('settings')}
             >
               {settings.deleteMode === 'permanent' ? (
                 <>
@@ -189,72 +202,88 @@ export function App() {
         </header>
 
         <div className="content-scroll">
-          {activeTab === 'dashboard' && (
-            <DashboardView
-              snapshot={snapshot}
-              cpuHistory={cpuHistory}
-              ramHistory={ramHistory}
-              onRefresh={() => void fetchSnapshot()}
-              onNavigate={setActiveTab}
-              onAnalyzePath={handleAnalyzeFromDashboard}
-            />
+          {visitedTabs.has('dashboard') && (
+            <div style={{ display: activeTab === 'dashboard' ? 'block' : 'none' }}>
+              <DashboardView
+                snapshot={snapshot}
+                cpuHistory={cpuHistory}
+                ramHistory={ramHistory}
+                onRefresh={() => void fetchSnapshot()}
+                onNavigate={selectTab}
+                onAnalyzePath={handleAnalyzeFromDashboard}
+              />
+            </div>
           )}
 
-          {activeTab === 'search' && (
-            <SearchView
-              quickDirs={quickDirs}
-              deleteMode={settings.deleteMode}
-              onCleaned={() => void fetchSnapshot()}
-            />
+          {visitedTabs.has('search') && (
+            <div style={{ display: activeTab === 'search' ? 'block' : 'none' }}>
+              <SearchView
+                quickDirs={quickDirs}
+                deleteMode={settings.deleteMode}
+                onCleaned={() => void fetchSnapshot()}
+              />
+            </div>
           )}
 
-          {activeTab === 'media' && (
-            <MediaGalleryView
-              deleteMode={settings.deleteMode}
-              onCleaned={() => void fetchSnapshot()}
-            />
+          {visitedTabs.has('media') && (
+            <div style={{ display: activeTab === 'media' ? 'block' : 'none' }}>
+              <MediaGalleryView
+                deleteMode={settings.deleteMode}
+                onCleaned={() => void fetchSnapshot()}
+              />
+            </div>
           )}
 
-          {activeTab === 'cleaner' && (
-            <CleanerView
-              deleteMode={settings.deleteMode}
-              onChangeDeleteMode={handleDeleteModeChange}
-              onCleaned={() => void fetchSnapshot()}
-            />
+          {visitedTabs.has('cleaner') && (
+            <div style={{ display: activeTab === 'cleaner' ? 'block' : 'none' }}>
+              <CleanerView
+                deleteMode={settings.deleteMode}
+                onChangeDeleteMode={handleDeleteModeChange}
+                onCleaned={() => void fetchSnapshot()}
+              />
+            </div>
           )}
 
-          {activeTab === 'analyzer' && (
-            <AnalyzerView
-              initialPath={analyzerTarget}
-              quickDirs={quickDirs}
-              deleteMode={settings.deleteMode}
-              onCleaned={() => void fetchSnapshot()}
-            />
+          {visitedTabs.has('analyzer') && (
+            <div style={{ display: activeTab === 'analyzer' ? 'block' : 'none' }}>
+              <AnalyzerView
+                initialPath={analyzerTarget}
+                quickDirs={quickDirs}
+                deleteMode={settings.deleteMode}
+                onCleaned={() => void fetchSnapshot()}
+              />
+            </div>
           )}
 
-          {activeTab === 'duplicates' && (
-            <DuplicatesView
-              quickDirs={quickDirs}
-              deleteMode={settings.deleteMode}
-              onCleaned={() => void fetchSnapshot()}
-            />
+          {visitedTabs.has('duplicates') && (
+            <div style={{ display: activeTab === 'duplicates' ? 'block' : 'none' }}>
+              <DuplicatesView
+                quickDirs={quickDirs}
+                deleteMode={settings.deleteMode}
+                onCleaned={() => void fetchSnapshot()}
+              />
+            </div>
           )}
 
-          {activeTab === 'organizer' && (
-            <OrganizerView
-              quickDirs={quickDirs}
-              aiConfig={settings.aiConfig}
-              watchConfig={settings.watchConfig}
-              onOpenSettings={() => setActiveTab('settings')}
-            />
+          {visitedTabs.has('organizer') && (
+            <div style={{ display: activeTab === 'organizer' ? 'block' : 'none' }}>
+              <OrganizerView
+                quickDirs={quickDirs}
+                aiConfig={settings.aiConfig}
+                watchConfig={settings.watchConfig}
+                onOpenSettings={() => selectTab('settings')}
+              />
+            </div>
           )}
 
-          {activeTab === 'settings' && (
-            <SettingsView
-              settings={settings}
-              isMac={isMac}
-              onSave={handleSaveSettings}
-            />
+          {visitedTabs.has('settings') && (
+            <div style={{ display: activeTab === 'settings' ? 'block' : 'none' }}>
+              <SettingsView
+                settings={settings}
+                isMac={isMac}
+                onSave={handleSaveSettings}
+              />
+            </div>
           )}
         </div>
       </main>
