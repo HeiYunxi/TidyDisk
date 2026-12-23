@@ -2,11 +2,11 @@ import React, { useEffect, useState } from 'react';
 import {
   ChevronRight,
   Eye,
-  File,
-  Folder,
   FolderOpen,
   FolderSearch,
   HardDrive,
+  LayoutGrid,
+  LayoutList,
   RefreshCw,
   Trash2,
 } from 'lucide-react';
@@ -24,6 +24,7 @@ import {
 } from '../utils/format';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { FilePreviewModal } from './FilePreviewModal';
+import { FileThumbnail } from './FileThumbnail';
 
 interface AnalyzerViewProps {
   initialPath?: string;
@@ -42,6 +43,7 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
   const [scanning, setScanning] = useState(false);
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [viewMode, setViewMode] = useState<'tree' | 'large'>('tree');
+  const [displayMode, setDisplayMode] = useState<'list' | 'grid'>('list');
   const [nodeStack, setNodeStack] = useState<FileNode[]>([]);
 
   const [pendingDelete, setPendingDelete] = useState<FileNode[]>([]);
@@ -206,19 +208,42 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
                 </div>
               </div>
 
-              <div className="pill-tabs">
-                <button
-                  className={`pill-tab ${viewMode === 'tree' ? 'active' : ''}`}
-                  onClick={() => setViewMode('tree')}
-                >
-                  目录占比钻取
-                </button>
-                <button
-                  className={`pill-tab ${viewMode === 'large' ? 'active' : ''}`}
-                  onClick={() => setViewMode('large')}
-                >
-                  超大文件 Top {result.topLargeFiles.length}
-                </button>
+              <div className="row" style={{ gap: 8 }}>
+                <div className="pill-tabs">
+                  <button
+                    className={`pill-tab ${viewMode === 'tree' ? 'active' : ''}`}
+                    onClick={() => setViewMode('tree')}
+                  >
+                    目录占比钻取
+                  </button>
+                  <button
+                    className={`pill-tab ${viewMode === 'large' ? 'active' : ''}`}
+                    onClick={() => setViewMode('large')}
+                  >
+                    超大文件 Top {result.topLargeFiles.length}
+                  </button>
+                </div>
+
+                <div className="pill-tabs">
+                  <button
+                    className={`pill-tab ${displayMode === 'list' ? 'active' : ''}`}
+                    title="列表视图（含缩略图）"
+                    onClick={() => setDisplayMode('list')}
+                  >
+                    <span className="row" style={{ gap: 4 }}>
+                      <LayoutList size={14} /> 列表
+                    </span>
+                  </button>
+                  <button
+                    className={`pill-tab ${displayMode === 'grid' ? 'active' : ''}`}
+                    title="网格画廊视图（直接预览缩略图）"
+                    onClick={() => setDisplayMode('grid')}
+                  >
+                    <span className="row" style={{ gap: 4 }}>
+                      <LayoutGrid size={14} /> 网格
+                    </span>
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -283,181 +308,317 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
                 ))}
               </div>
 
-              <table className="list-table">
-                <thead>
-                  <tr>
-                    <th>名称</th>
-                    <th style={{ width: 230 }}>占比可视化</th>
-                    <th style={{ width: 100, textAlign: 'right' }}>大小</th>
-                    <th style={{ width: 90, textAlign: 'right' }}>项目数</th>
-                    <th style={{ width: 118, textAlign: 'right' }}>操作</th>
-                  </tr>
-                </thead>
-                <tbody>
+              {displayMode === 'list' ? (
+                <table className="list-table">
+                  <thead>
+                    <tr>
+                      <th>名称</th>
+                      <th style={{ width: 230 }}>占比可视化</th>
+                      <th style={{ width: 100, textAlign: 'right' }}>大小</th>
+                      <th style={{ width: 90, textAlign: 'right' }}>项目数</th>
+                      <th style={{ width: 118, textAlign: 'right' }}>操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(currentNode.children || []).map((child) => {
+                      const pct =
+                        currentNode.size > 0
+                          ? Math.min(100, (child.size / currentNode.size) * 100)
+                          : 0;
+                      return (
+                        <tr key={child.path}>
+                          <td style={{ maxWidth: 360 }}>
+                            <div
+                              className="row"
+                              style={{ cursor: 'pointer', gap: 10 }}
+                              onClick={() => {
+                                if (child.isDirectory) {
+                                  handleDrillInto(child);
+                                } else {
+                                  openPreview(currentNode.children || [], child);
+                                }
+                              }}
+                            >
+                              <FileThumbnail
+                                path={child.path}
+                                name={child.name}
+                                isDirectory={child.isDirectory}
+                                category={child.category}
+                                extension={child.extension}
+                                variant="list"
+                              />
+                              <span
+                                className="truncate"
+                                style={{
+                                  fontWeight: child.isDirectory ? 600 : 500,
+                                  color: child.isDirectory
+                                    ? 'var(--accent)'
+                                    : 'var(--text-primary)',
+                                }}
+                                title={child.isDirectory ? child.path : `点击预览：${child.path}`}
+                              >
+                                {child.name}
+                              </span>
+                            </div>
+                          </td>
+                          <td>
+                            <div className="row" style={{ gap: 8 }}>
+                              <div className="progress-track" style={{ height: 8, flex: 1 }}>
+                                <div
+                                  className="progress-fill"
+                                  style={{
+                                    width: `${pct}%`,
+                                    background: child.isDirectory
+                                      ? 'var(--accent)'
+                                      : FILE_CATEGORY_COLORS[child.category],
+                                  }}
+                                />
+                              </div>
+                              <span
+                                className="muted"
+                                style={{ width: 40, textAlign: 'right', fontSize: 12 }}
+                              >
+                                {pct.toFixed(1)}%
+                              </span>
+                            </div>
+                          </td>
+                          <td style={{ textAlign: 'right', fontWeight: 650 }}>
+                            {formatBytes(child.size)}
+                          </td>
+                          <td className="muted" style={{ textAlign: 'right' }}>
+                            {child.isDirectory ? `${child.itemCount}` : '-'}
+                          </td>
+                          <td style={{ textAlign: 'right' }}>
+                            <div className="row" style={{ justifyContent: 'flex-end', gap: 4 }}>
+                              {!child.isDirectory && (
+                                <button
+                                  className="btn btn-ghost btn-icon"
+                                  title="快速预览"
+                                  onClick={() => openPreview(currentNode.children || [], child)}
+                                >
+                                  <Eye size={14} color="var(--accent)" />
+                                </button>
+                              )}
+                              <button
+                                className="btn btn-ghost btn-icon"
+                                title="在文件夹中显示"
+                                onClick={() => window.tidyApi.showItemInFolder(child.path)}
+                              >
+                                <FolderOpen size={14} />
+                              </button>
+                              <button
+                                className="btn btn-ghost btn-icon"
+                                title={deleteMode === 'permanent' ? '彻底删除' : '移入废纸篓'}
+                                onClick={() => setPendingDelete([child])}
+                              >
+                                <Trash2 size={14} color="var(--danger)" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {(!currentNode.children || currentNode.children.length === 0) && (
+                      <tr>
+                        <td
+                          colSpan={5}
+                          style={{ textAlign: 'center', padding: 28 }}
+                          className="muted"
+                        >
+                          该目录下没有可展示的子项
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              ) : (
+                <div className="media-grid">
                   {(currentNode.children || []).map((child) => {
                     const pct =
                       currentNode.size > 0
                         ? Math.min(100, (child.size / currentNode.size) * 100)
                         : 0;
                     return (
-                      <tr key={child.path}>
-                        <td style={{ maxWidth: 340 }}>
-                          <div
-                            className="row"
-                            style={{ cursor: 'pointer' }}
-                            onClick={() => {
-                              if (child.isDirectory) {
-                                handleDrillInto(child);
-                              } else {
-                                openPreview(currentNode.children || [], child);
-                              }
-                            }}
+                      <div
+                        key={child.path}
+                        className="media-card"
+                        onClick={() => {
+                          if (child.isDirectory) handleDrillInto(child);
+                          else openPreview(currentNode.children || [], child);
+                        }}
+                      >
+                        <FileThumbnail
+                          path={child.path}
+                          name={child.name}
+                          isDirectory={child.isDirectory}
+                          category={child.category}
+                          extension={child.extension}
+                          variant="grid"
+                        />
+                        <span className="media-card-size">{formatBytes(child.size)}</span>
+                        <div
+                          className="media-card-actions"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            className="media-card-action-btn"
+                            title="在文件夹中显示"
+                            onClick={() => window.tidyApi.showItemInFolder(child.path)}
                           >
-                            {child.isDirectory ? (
-                              <Folder size={16} color="#3b82f6" style={{ flexShrink: 0 }} />
-                            ) : (
-                              <File size={16} color="var(--text-muted)" style={{ flexShrink: 0 }} />
-                            )}
-                            <span
-                              className="truncate"
-                              style={{
-                                fontWeight: child.isDirectory ? 600 : 400,
-                                color: child.isDirectory ? 'var(--accent)' : 'var(--text-primary)',
-                              }}
-                              title={child.isDirectory ? child.path : `点击预览：${child.path}`}
-                            >
-                              {child.name}
+                            <FolderOpen size={13} />
+                          </button>
+                          <button
+                            className="media-card-action-btn danger"
+                            title={deleteMode === 'permanent' ? '彻底删除' : '移入废纸篓'}
+                            onClick={() => setPendingDelete([child])}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                        <div className="media-card-body">
+                          <div className="media-card-name" title={child.name}>
+                            {child.name}
+                          </div>
+                          <div className="media-card-meta">
+                            <span>
+                              {child.isDirectory ? `${child.itemCount} 项` : `${pct.toFixed(1)}%`}
                             </span>
+                            <span>{formatDateTime(child.modifiedAt).slice(0, 10)}</span>
                           </div>
-                        </td>
-                        <td>
-                          <div className="row" style={{ gap: 8 }}>
-                            <div className="progress-track" style={{ height: 8, flex: 1 }}>
-                              <div
-                                className="progress-fill"
-                                style={{
-                                  width: `${pct}%`,
-                                  background: child.isDirectory
-                                    ? 'var(--accent)'
-                                    : FILE_CATEGORY_COLORS[child.category],
-                                }}
-                              />
-                            </div>
-                            <span
-                              className="muted"
-                              style={{ width: 40, textAlign: 'right', fontSize: 12 }}
-                            >
-                              {pct.toFixed(1)}%
-                            </span>
-                          </div>
-                        </td>
-                        <td style={{ textAlign: 'right', fontWeight: 650 }}>
-                          {formatBytes(child.size)}
-                        </td>
-                        <td className="muted" style={{ textAlign: 'right' }}>
-                          {child.isDirectory ? `${child.itemCount}` : '-'}
-                        </td>
-                        <td style={{ textAlign: 'right' }}>
-                          <div className="row" style={{ justifyContent: 'flex-end', gap: 4 }}>
-                            {!child.isDirectory && (
-                              <button
-                                className="btn btn-ghost btn-icon"
-                                title="快速预览"
-                                onClick={() => openPreview(currentNode.children || [], child)}
-                              >
-                                <Eye size={14} color="var(--accent)" />
-                              </button>
-                            )}
-                            <button
-                              className="btn btn-ghost btn-icon"
-                              title="在文件夹中显示"
-                              onClick={() => window.tidyApi.showItemInFolder(child.path)}
-                            >
-                              <FolderOpen size={14} />
-                            </button>
-                            <button
-                              className="btn btn-ghost btn-icon"
-                              title={deleteMode === 'permanent' ? '彻底删除' : '移入废纸篓'}
-                              onClick={() => setPendingDelete([child])}
-                            >
-                              <Trash2 size={14} color="var(--danger)" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
+                        </div>
+                      </div>
                     );
                   })}
                   {(!currentNode.children || currentNode.children.length === 0) && (
-                    <tr>
-                      <td colSpan={5} style={{ textAlign: 'center', padding: 28 }} className="muted">
-                        该目录下没有可展示的子项
-                      </td>
-                    </tr>
+                    <div className="muted" style={{ padding: 24, gridColumn: '1 / -1', textAlign: 'center' }}>
+                      该目录下没有可展示的子项
+                    </div>
                   )}
-                </tbody>
-              </table>
+                </div>
+              )}
             </div>
           )}
 
           {/* Top Large Files */}
           {viewMode === 'large' && (
             <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-              <table className="list-table">
-                <thead>
-                  <tr>
-                    <th>文件名称与路径</th>
-                    <th style={{ width: 150 }}>修改时间</th>
-                    <th style={{ width: 110, textAlign: 'right' }}>体积</th>
-                    <th style={{ width: 118, textAlign: 'right' }}>操作</th>
-                  </tr>
-                </thead>
-                <tbody>
+              {displayMode === 'list' ? (
+                <table className="list-table">
+                  <thead>
+                    <tr>
+                      <th>文件名称与路径</th>
+                      <th style={{ width: 150 }}>修改时间</th>
+                      <th style={{ width: 110, textAlign: 'right' }}>体积</th>
+                      <th style={{ width: 118, textAlign: 'right' }}>操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {result.topLargeFiles.map((file) => (
+                      <tr key={file.path}>
+                        <td
+                          style={{ maxWidth: 440, cursor: 'pointer' }}
+                          onClick={() => openPreview(result.topLargeFiles, file)}
+                        >
+                          <div className="row" style={{ gap: 10 }}>
+                            <FileThumbnail
+                              path={file.path}
+                              name={file.name}
+                              isDirectory={false}
+                              category={file.category}
+                              extension={file.extension}
+                              variant="list"
+                            />
+                            <div style={{ minWidth: 0 }}>
+                              <div className="truncate" style={{ fontWeight: 600 }}>
+                                {file.name}
+                              </div>
+                              <div className="mono muted truncate">{file.path}</div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="muted" style={{ fontSize: 12 }}>
+                          {formatDateTime(file.modifiedAt)}
+                        </td>
+                        <td style={{ textAlign: 'right', fontWeight: 700 }}>
+                          {formatBytes(file.size)}
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          <div className="row" style={{ justifyContent: 'flex-end', gap: 4 }}>
+                            <button
+                              className="btn btn-ghost btn-icon"
+                              title="快速预览"
+                              onClick={() => openPreview(result.topLargeFiles, file)}
+                            >
+                              <Eye size={14} color="var(--accent)" />
+                            </button>
+                            <button
+                              className="btn btn-ghost btn-icon"
+                              title="在文件夹中显示"
+                              onClick={() => window.tidyApi.showItemInFolder(file.path)}
+                            >
+                              <FolderOpen size={14} />
+                            </button>
+                            <button
+                              className="btn btn-ghost btn-icon"
+                              title="清理此文件"
+                              onClick={() => setPendingDelete([file])}
+                            >
+                              <Trash2 size={14} color="var(--danger)" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <div className="media-grid">
                   {result.topLargeFiles.map((file) => (
-                    <tr key={file.path}>
-                      <td
-                        style={{ maxWidth: 440, cursor: 'pointer' }}
-                        onClick={() => openPreview(result.topLargeFiles, file)}
+                    <div
+                      key={file.path}
+                      className="media-card"
+                      onClick={() => openPreview(result.topLargeFiles, file)}
+                    >
+                      <FileThumbnail
+                        path={file.path}
+                        name={file.name}
+                        isDirectory={false}
+                        category={file.category}
+                        extension={file.extension}
+                        variant="grid"
+                      />
+                      <span className="media-card-size">{formatBytes(file.size)}</span>
+                      <div
+                        className="media-card-actions"
+                        onClick={(e) => e.stopPropagation()}
                       >
-                        <div className="truncate" style={{ fontWeight: 600 }}>
+                        <button
+                          className="media-card-action-btn"
+                          title="在文件夹中显示"
+                          onClick={() => window.tidyApi.showItemInFolder(file.path)}
+                        >
+                          <FolderOpen size={13} />
+                        </button>
+                        <button
+                          className="media-card-action-btn danger"
+                          title="清理此文件"
+                          onClick={() => setPendingDelete([file])}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                      <div className="media-card-body">
+                        <div className="media-card-name" title={file.path}>
                           {file.name}
                         </div>
-                        <div className="mono muted truncate">{file.path}</div>
-                      </td>
-                      <td className="muted" style={{ fontSize: 12 }}>
-                        {formatDateTime(file.modifiedAt)}
-                      </td>
-                      <td style={{ textAlign: 'right', fontWeight: 700 }}>
-                        {formatBytes(file.size)}
-                      </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <div className="row" style={{ justifyContent: 'flex-end', gap: 4 }}>
-                          <button
-                            className="btn btn-ghost btn-icon"
-                            title="快速预览"
-                            onClick={() => openPreview(result.topLargeFiles, file)}
-                          >
-                            <Eye size={14} color="var(--accent)" />
-                          </button>
-                          <button
-                            className="btn btn-ghost btn-icon"
-                            title="在文件夹中显示"
-                            onClick={() => window.tidyApi.showItemInFolder(file.path)}
-                          >
-                            <FolderOpen size={14} />
-                          </button>
-                          <button
-                            className="btn btn-ghost btn-icon"
-                            title="清理此文件"
-                            onClick={() => setPendingDelete([file])}
-                          >
-                            <Trash2 size={14} color="var(--danger)" />
-                          </button>
+                        <div className="media-card-meta">
+                          <span className="truncate">{formatDateTime(file.modifiedAt).slice(0, 10)}</span>
                         </div>
-                      </td>
-                    </tr>
+                      </div>
+                    </div>
                   ))}
-                </tbody>
-              </table>
+                </div>
+              )}
             </div>
           )}
         </>

@@ -11,7 +11,12 @@ import {
 } from '../electron/core/cleanerService';
 import { analyzeDirectory } from '../electron/core/analyzerService';
 import { searchFiles } from '../electron/core/searchService';
-import { classifyPreviewKind, getFilePreview } from '../electron/core/previewService';
+import {
+  buildThumbUrl,
+  classifyPreviewKind,
+  getFilePreview,
+  getThumbnailFile,
+} from '../electron/core/previewService';
 import {
   buildProcessSnapshot,
   getRunningProcesses,
@@ -261,9 +266,13 @@ describe('directory watcher auto-organize service', () => {
       await fs.promises.writeFile(path.join(watchDir, 'report.pdf'), 'pdf-content');
       await fs.promises.writeFile(path.join(watchDir, 'pending.crdownload'), 'partial');
 
-      await new Promise((resolve) => setTimeout(resolve, 450));
+      const expectedMovedPath = path.join(watchDir, '文档', 'report.pdf');
+      const deadline = Date.now() + 3000;
+      while (!fs.existsSync(expectedMovedPath) && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
 
-      expect(fs.existsSync(path.join(watchDir, '文档', 'report.pdf'))).toBe(true);
+      expect(fs.existsSync(expectedMovedPath)).toBe(true);
       expect(fs.existsSync(path.join(watchDir, 'report.pdf'))).toBe(false);
       expect(fs.existsSync(path.join(watchDir, 'pending.crdownload'))).toBe(true);
 
@@ -356,6 +365,12 @@ describe('file preview service', () => {
     const imgPreview = await getFilePreview(imgFile);
     expect(imgPreview.kind).toBe('image');
     expect(imgPreview.mediaUrl).toContain('tidydisk-media://local?path=');
+    expect(buildThumbUrl(imgFile, 320)).toContain('tidydisk-media://thumb?path=');
+
+    const svgFile = path.join(tempRoot, 'icon.svg');
+    await fs.promises.writeFile(svgFile, '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+    const svgThumb = await getThumbnailFile(svgFile, 160);
+    expect(svgThumb).toBe(path.resolve(svgFile));
 
     const txtPreview = await getFilePreview(txtFile);
     expect(txtPreview.kind).toBe('text');

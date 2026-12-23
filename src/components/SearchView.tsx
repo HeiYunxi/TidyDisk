@@ -4,10 +4,10 @@ import {
   Copy,
   ExternalLink,
   Eye,
-  File,
-  Folder,
   FolderOpen,
   FolderSearch,
+  LayoutGrid,
+  LayoutList,
   RefreshCw,
   Search,
   Trash2,
@@ -30,6 +30,7 @@ import {
 } from '../utils/format';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { FilePreviewModal } from './FilePreviewModal';
+import { FileThumbnail } from './FileThumbnail';
 
 interface SearchViewProps {
   quickDirs: QuickDirectory[];
@@ -75,6 +76,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
   const [pendingDelete, setPendingDelete] = useState<FileSearchItem | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [previewIndex, setPreviewIndex] = useState(-1);
+  const [displayMode, setDisplayMode] = useState<'list' | 'grid'>('list');
 
   const previewablePaths = (result?.items || [])
     .filter((i) => !i.isDirectory)
@@ -418,9 +420,31 @@ export const SearchView: React.FC<SearchViewProps> = ({
                 {result.engine === 'spotlight' ? 'Spotlight 极速索引' : '并行目录高速扫描'}
               </span>
             </div>
-            <div className="muted" style={{ fontSize: 12 }}>
-              耗时 {formatDurationMs(result.durationMs)} · 检索{' '}
-              {result.scannedCount.toLocaleString()} 项
+            <div className="row" style={{ gap: 10 }}>
+              <div className="muted" style={{ fontSize: 12 }}>
+                耗时 {formatDurationMs(result.durationMs)} · 检索{' '}
+                {result.scannedCount.toLocaleString()} 项
+              </div>
+              <div className="pill-tabs">
+                <button
+                  className={`pill-tab ${displayMode === 'list' ? 'active' : ''}`}
+                  title="列表视图（含缩略图）"
+                  onClick={() => setDisplayMode('list')}
+                >
+                  <span className="row" style={{ gap: 4 }}>
+                    <LayoutList size={13} /> 列表
+                  </span>
+                </button>
+                <button
+                  className={`pill-tab ${displayMode === 'grid' ? 'active' : ''}`}
+                  title="网格画廊视图"
+                  onClick={() => setDisplayMode('grid')}
+                >
+                  <span className="row" style={{ gap: 4 }}>
+                    <LayoutGrid size={13} /> 网格
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -429,7 +453,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
               <Search size={28} />
               <div>没有找到匹配的文件，试试减少关键词或切换查找范围</div>
             </div>
-          ) : (
+          ) : displayMode === 'list' ? (
             <div style={{ overflowX: 'auto' }}>
               <table className="list-table">
                 <thead>
@@ -444,16 +468,26 @@ export const SearchView: React.FC<SearchViewProps> = ({
                   {result.items.map((item) => (
                     <tr key={item.path}>
                       <td style={{ maxWidth: 460 }}>
-                        <div className="row" style={{ gap: 8 }}>
-                          {item.isDirectory ? (
-                            <Folder size={16} color="#3b82f6" style={{ flexShrink: 0 }} />
-                          ) : (
-                            <File
-                              size={16}
-                              color={FILE_CATEGORY_COLORS[item.category]}
-                              style={{ flexShrink: 0 }}
+                        <div className="row" style={{ gap: 10 }}>
+                          <div
+                            style={{ cursor: 'pointer' }}
+                            onClick={() => {
+                              if (item.isDirectory) {
+                                void window.tidyApi.openPath(item.path);
+                              } else {
+                                openSearchPreview(item.path);
+                              }
+                            }}
+                          >
+                            <FileThumbnail
+                              path={item.path}
+                              name={item.name}
+                              isDirectory={item.isDirectory}
+                              category={item.category}
+                              extension={item.extension}
+                              variant="list"
                             />
-                          )}
+                          </div>
                           <div style={{ minWidth: 0 }}>
                             <div
                               className="truncate"
@@ -532,6 +566,59 @@ export const SearchView: React.FC<SearchViewProps> = ({
                   ))}
                 </tbody>
               </table>
+            </div>
+          ) : (
+            <div className="media-grid">
+              {result.items.map((item) => (
+                <div
+                  key={item.path}
+                  className="media-card"
+                  onClick={() => {
+                    if (item.isDirectory) void window.tidyApi.openPath(item.path);
+                    else openSearchPreview(item.path);
+                  }}
+                >
+                  <FileThumbnail
+                    path={item.path}
+                    name={item.name}
+                    isDirectory={item.isDirectory}
+                    category={item.category}
+                    extension={item.extension}
+                    variant="grid"
+                  />
+                  {!item.isDirectory && (
+                    <span className="media-card-size">{formatBytes(item.size)}</span>
+                  )}
+                  <div
+                    className="media-card-actions"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      className="media-card-action-btn"
+                      title="在访达/资源管理器中定位"
+                      onClick={() => void window.tidyApi.showItemInFolder(item.path)}
+                    >
+                      <FolderOpen size={13} />
+                    </button>
+                    <button
+                      className="media-card-action-btn danger"
+                      title={deleteMode === 'permanent' ? '彻底删除' : '移入废纸篓'}
+                      onClick={() => setPendingDelete(item)}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                  <div className="media-card-body">
+                    <div className="media-card-name" title={item.path}>
+                      {highlightName(item.name)}
+                    </div>
+                    <div className="media-card-meta">
+                      <span className="truncate">{item.parentDir.split(/[\\/]/).pop()}</span>
+                      <span>{formatDateTime(item.modifiedAt).slice(0, 10)}</span>
+                    </div>
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </div>

@@ -20,7 +20,7 @@ import { getRunningProcesses, terminateProcesses } from './core/processMonitor';
 import { executeCleanup, scanCleanableFiles, scanDevJunkInDirectory } from './core/cleanerService';
 import { analyzeDirectory } from './core/analyzerService';
 import { searchFiles } from './core/searchService';
-import { getFilePreview } from './core/previewService';
+import { getFilePreview, getThumbnailFile } from './core/previewService';
 import { scanDuplicatesAndEmptyFolders } from './core/duplicateService';
 import {
   applyOrganizePlan,
@@ -728,13 +728,23 @@ app.whenReady().then(async () => {
     watcherService.start(currentSettings.watchConfig);
   }
 
-  protocol.handle('tidydisk-media', (request) => {
+  protocol.handle('tidydisk-media', async (request) => {
     try {
       const parsed = new URL(request.url);
       const rawPath = parsed.searchParams.get('path');
       if (!rawPath) {
         return new Response('Missing path', { status: 400 });
       }
+
+      if (parsed.hostname === 'thumb') {
+        const sizeParam = Number(parsed.searchParams.get('size')) || 320;
+        const thumbPath = await getThumbnailFile(rawPath, sizeParam);
+        if (!thumbPath) {
+          return new Response('Thumbnail unavailable', { status: 404 });
+        }
+        return net.fetch(pathToFileURL(thumbPath).toString());
+      }
+
       const fileUrl = pathToFileURL(path.resolve(rawPath)).toString();
       const rangeHeader = request.headers.get('range');
       return net.fetch(fileUrl, rangeHeader ? { headers: { Range: rangeHeader } } : undefined);
