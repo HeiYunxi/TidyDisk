@@ -443,3 +443,13 @@ export interface MediaScanResult {
   truncated: boolean;
   durationMs: number;
 }
+
+export interface ThumbnailCacheStats {
+  totalBytes: number;
+  fileCount: number;
+}
+
+export interface ThumbnailCachePruneResult {
+  removedFiles: number;
+  freedBytes: number;
+}

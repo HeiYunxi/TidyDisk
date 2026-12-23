@@ -6,6 +6,7 @@ import { expandPath, isProtectedPath } from '../electron/core/platform';
 import { getSystemSnapshot, parseMacVmStat } from '../electron/core/systemMonitor';
 import {
   executeCleanup,
+  filterNestedPaths,
   scanDevJunkInDirectory,
   scanSingleRule,
 } from '../electron/core/cleanerService';
@@ -15,11 +16,15 @@ import { scanMedia } from '../electron/core/mediaService';
 import {
   buildThumbUrl,
   classifyPreviewKind,
+  clearThumbnailCache,
   getFilePreview,
+  getThumbnailCacheStats,
   getThumbnailFile,
+  pruneThumbnailCache,
 } from '../electron/core/previewService';
 import {
   buildProcessSnapshot,
+  computeWindowsCpuDeltas,
   getRunningProcesses,
   isProtectedProcess,
   parsePsOutput,
@@ -148,6 +153,31 @@ describe('cleaner service', () => {
     expect(devJunk[0].projectName).toBe('demo-app');
     expect(devJunk[0].kind).toBe('node_modules');
   });
+
+  it('filters nested child paths without falsely collapsing sibling prefixes', async () => {
+    const parent = path.join(tempRoot, 'foo');
+    const nested = path.join(parent, 'nested', 'deep.log');
+    const siblingPrefix = path.join(tempRoot, 'foobar', 'keep.log');
+
+    const filtered = filterNestedPaths([nested, parent, siblingPrefix, parent]);
+    expect(filtered).toEqual([path.resolve(parent), path.resolve(siblingPrefix)]);
+
+    await fs.promises.mkdir(path.dirname(nested), { recursive: true });
+    await fs.promises.mkdir(path.dirname(siblingPrefix), { recursive: true });
+    await fs.promises.writeFile(nested, 'a'.repeat(1000));
+    await fs.promises.writeFile(siblingPrefix, 'b'.repeat(500));
+
+    const trashed: string[] = [];
+    const res = await executeCleanup([nested, parent, siblingPrefix], 'trash', async (p) => {
+      trashed.push(p);
+      await fs.promises.rm(p, { recursive: true, force: true });
+    });
+
+    expect(res.deletedCount).toBe(2);
+    expect(res.failed.length).toBe(0);
+    expect(res.freedBytes).toBe(1500);
+    expect(trashed).toEqual([path.resolve(parent), path.resolve(siblingPrefix)]);
+  });
 });
 
 describe('analyzer & duplicate services', () => {
@@ -271,7 +301,10 @@ describe('directory watcher auto-organize service', () => {
 
       const expectedMovedPath = path.join(watchDir, '文档', 'report.pdf');
       const deadline = Date.now() + 3000;
-      while (!fs.existsSync(expectedMovedPath) && Date.now() < deadline) {
+      while (
+        (!fs.existsSync(expectedMovedPath) || watcher.getStatus().totalAutoMoved < 1) &&
+        Date.now() < deadline
+      ) {
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
 
@@ -385,6 +418,56 @@ describe('file preview service', () => {
     expect(logPreview.truncated).toBe(true);
     expect(logPreview.textContent!.length).toBe(64 * 1024);
   });
+
+  it('tracks thumbnail cache stats, prunes expired/LRU files by age & size cap, and clears cache', async () => {
+    const thumbDir = path.join(tempRoot, 'tidydisk-thumb-cache');
+    const previewDir = path.join(tempRoot, 'tidydisk-preview-cache');
+    await fs.promises.mkdir(thumbDir, { recursive: true });
+    await fs.promises.mkdir(previewDir, { recursive: true });
+
+    const expiredFile = path.join(thumbDir, 'expired.jpg');
+    const oldFile = path.join(thumbDir, 'old.jpg');
+    const midFile = path.join(previewDir, 'mid.jpg');
+    const newestFile = path.join(previewDir, 'newest.jpg');
+
+    await fs.promises.writeFile(expiredFile, Buffer.alloc(1000, 'E'));
+    await fs.promises.writeFile(oldFile, Buffer.alloc(2000, 'O'));
+    await fs.promises.writeFile(midFile, Buffer.alloc(2000, 'M'));
+    await fs.promises.writeFile(newestFile, Buffer.alloc(1500, 'N'));
+
+    const now = Date.now();
+    const dayMs = 24 * 60 * 60 * 1000;
+    await fs.promises.utimes(expiredFile, new Date(now - 20 * dayMs), new Date(now - 20 * dayMs));
+    await fs.promises.utimes(oldFile, new Date(now - 5 * dayMs), new Date(now - 5 * dayMs));
+    await fs.promises.utimes(midFile, new Date(now - 2 * dayMs), new Date(now - 2 * dayMs));
+    await fs.promises.utimes(newestFile, new Date(now - 1000), new Date(now - 1000));
+
+    const dirs = [thumbDir, previewDir];
+    const initialStats = await getThumbnailCacheStats(dirs);
+    expect(initialStats.fileCount).toBe(4);
+    expect(initialStats.totalBytes).toBe(6500);
+
+    // Prune files older than 14 days (expiredFile) and cap total size to 3600 bytes (also removes oldFile)
+    const pruned = await pruneThumbnailCache(3600, 14, dirs);
+    expect(pruned.removedFiles).toBe(2);
+    expect(pruned.freedBytes).toBe(3000);
+    expect(fs.existsSync(expiredFile)).toBe(false);
+    expect(fs.existsSync(oldFile)).toBe(false);
+    expect(fs.existsSync(midFile)).toBe(true);
+    expect(fs.existsSync(newestFile)).toBe(true);
+
+    const afterPrune = await getThumbnailCacheStats(dirs);
+    expect(afterPrune.fileCount).toBe(2);
+    expect(afterPrune.totalBytes).toBe(3500);
+
+    const cleared = await clearThumbnailCache(dirs);
+    expect(cleared.removedFiles).toBe(2);
+    expect(cleared.freedBytes).toBe(3500);
+
+    const emptyStats = await getThumbnailCacheStats(dirs);
+    expect(emptyStats.fileCount).toBe(0);
+    expect(emptyStats.totalBytes).toBe(0);
+  });
 });
 
 describe('running apps and process monitor', () => {
@@ -426,6 +509,43 @@ describe('running apps and process monitor', () => {
     expect(live.totalProcesses).toBeGreaterThan(0);
     expect(live.totalApps).toBeGreaterThan(0);
   }, 15000);
+
+  it('computes real Windows process CPU% deltas across samples', () => {
+    const firstRows = [
+      { Id: 1001, ProcessName: 'Code', CPU: 10.0, WorkingSet64: 500_000_000 },
+      { Id: 1002, ProcessName: 'Node', CPU: 5.0, WorkingSet64: 200_000_000 },
+      { Id: 1003, ProcessName: 'System', CPU: null, WorkingSet64: 10_000_000 },
+    ];
+
+    // First sample has no previous map -> all 0%, populates nextCpuMap
+    const first = computeWindowsCpuDeltas(firstRows, new Map(), 0, 4);
+    expect(first.cpuPercentByPid.get(1001)).toBe(0);
+    expect(first.cpuPercentByPid.get(1002)).toBe(0);
+    expect(first.nextCpuMap.get(1001)).toBe(10.0);
+    expect(first.nextCpuMap.has(1003)).toBe(false);
+
+    // Second sample after 2s on 4 cores (8 core-seconds total):
+    // PID 1001: +2.0s -> 25.0%, PID 1002: -1.0s (PID reuse) -> 0%, PID 1004: new -> 0%
+    const secondRows = [
+      { Id: 1001, ProcessName: 'Code', CPU: 12.0, WorkingSet64: 520_000_000 },
+      { Id: 1002, ProcessName: 'Node', CPU: 4.0, WorkingSet64: 210_000_000 },
+      { Id: 1003, ProcessName: 'System', CPU: null, WorkingSet64: 10_000_000 },
+      { Id: 1004, ProcessName: 'Chrome', CPU: 1.5, WorkingSet64: 300_000_000 },
+    ];
+    const second = computeWindowsCpuDeltas(secondRows, first.nextCpuMap, 2, 4);
+    expect(second.cpuPercentByPid.get(1001)).toBe(25);
+    expect(second.cpuPercentByPid.get(1002)).toBe(0);
+    expect(second.cpuPercentByPid.get(1003)).toBe(0);
+    expect(second.cpuPercentByPid.get(1004)).toBe(0);
+    expect(second.nextCpuMap.get(1004)).toBe(1.5);
+
+    const parsedWithDeltas = parseWindowsProcessJson(
+      JSON.stringify(secondRows),
+      second.cpuPercentByPid
+    );
+    expect(parsedWithDeltas.find((p) => p.pid === 1001)?.cpuPercent).toBe(25);
+    expect(parsedWithDeltas.find((p) => p.pid === 1004)?.cpuPercent).toBe(0);
+  });
 });
 
 describe('flat cross-folder media gallery scanner', () => {

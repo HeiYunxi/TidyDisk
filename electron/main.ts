@@ -23,7 +23,13 @@ import { CleanupHistoryStore } from './core/cleanupHistoryStore';
 import { analyzeDirectory } from './core/analyzerService';
 import { searchFiles } from './core/searchService';
 import { scanMedia } from './core/mediaService';
-import { getFilePreview, getThumbnailFile } from './core/previewService';
+import {
+  clearThumbnailCache,
+  getFilePreview,
+  getThumbnailCacheStats,
+  getThumbnailFile,
+  pruneThumbnailCache,
+} from './core/previewService';
 import { scanDuplicatesAndEmptyFolders } from './core/duplicateService';
 import {
   applyOrganizePlan,
@@ -40,6 +46,7 @@ import {
   MediaScanQuery,
   OrganizePlan,
   OrganizeRuleConfig,
+  SystemSnapshot,
   WatchOrganizeConfig,
   WatchStatus,
 } from './core/types';
@@ -47,7 +54,10 @@ import {
 let mainWindow: BrowserWindow | null = null;
 let petWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
-let trayTimer: NodeJS.Timeout | null = null;
+let telemetryTimer: NodeJS.Timeout | null = null;
+let currentTelemetryIntervalMs = 0;
+let telemetryInFlight = false;
+let lastSnapshot: SystemSnapshot | null = null;
 let petMoveTimer: NodeJS.Timeout | null = null;
 let isQuitting = false;
 let currentSettings: AppSettings = { ...DEFAULT_SETTINGS };
@@ -301,6 +311,11 @@ function createPetWindow(): void {
 
   petWindow.on('show', () => {
     pinPetOnTop();
+    rescheduleTelemetryIfNeeded();
+  });
+
+  petWindow.on('hide', () => {
+    rescheduleTelemetryIfNeeded();
   });
 
   petWindow.on('blur', () => {
@@ -322,6 +337,7 @@ function createPetWindow(): void {
 
   petWindow.on('closed', () => {
     petWindow = null;
+    rescheduleTelemetryIfNeeded();
   });
 
   const devServerUrl = process.env.VITE_DEV_SERVER_URL;
@@ -347,14 +363,35 @@ async function setDesktopPetVisible(visible: boolean): Promise<boolean> {
   }
 
   broadcastSettings();
-  void refreshTrayStats();
+  refreshTrayUI();
+  rescheduleTelemetryIfNeeded();
   return visible;
 }
 
-async function refreshTrayStats(): Promise<void> {
+function hasVisibleTelemetryWindow(): boolean {
+  const mainVisible = Boolean(
+    mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized()
+  );
+  const petVisible = Boolean(petWindow && !petWindow.isDestroyed() && petWindow.isVisible());
+  return mainVisible || petVisible;
+}
+
+function getTelemetryIntervalMs(): number {
+  return hasVisibleTelemetryWindow() ? 2500 : 5000;
+}
+
+function broadcastSystemSnapshot(snap: SystemSnapshot): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('system:snapshot', snap);
+  }
+  if (petWindow && !petWindow.isDestroyed()) {
+    petWindow.webContents.send('system:snapshot', snap);
+  }
+}
+
+function updateTrayFromSnapshot(snap: SystemSnapshot): void {
   if (!tray) return;
   try {
-    const snap = await getSystemSnapshot();
     const ramPct = Math.round(snap.memory.usagePercent);
     const primaryDisk = snap.disks[0];
     const diskFree = primaryDisk ? formatBytesCompact(primaryDisk.free) : '-';
@@ -381,7 +418,7 @@ async function refreshTrayStats(): Promise<void> {
       { type: 'separator' },
       { label: '打开 TidyDisk 主界面', click: () => showAndFocusWindow('dashboard') },
       { label: '快速查找文件', click: () => showAndFocusWindow('search') },
-      { label: '图片与视频媒体库', click: () => showAndFocusWindow('media') },
+      { label: '打开画廊', click: () => showAndFocusWindow('media') },
       { label: '扫描可清理文件', click: () => showAndFocusWindow('cleaner') },
       { label: '智能整理文件', click: () => showAndFocusWindow('organizer') },
       { type: 'separator' },
@@ -404,7 +441,7 @@ async function refreshTrayStats(): Promise<void> {
           });
           applyAutoLaunchSetting(currentSettings.autoLaunch);
           broadcastSettings();
-          void refreshTrayStats();
+          refreshTrayUI();
         },
       },
       {
@@ -438,6 +475,63 @@ async function refreshTrayStats(): Promise<void> {
   }
 }
 
+function refreshTrayUI(): void {
+  if (lastSnapshot) {
+    updateTrayFromSnapshot(lastSnapshot);
+  } else {
+    void pollAndBroadcastSystemSnapshot();
+  }
+}
+
+async function pollAndBroadcastSystemSnapshot(): Promise<SystemSnapshot | null> {
+  if (telemetryInFlight) return lastSnapshot;
+  telemetryInFlight = true;
+  try {
+    const snap = await getSystemSnapshot();
+    lastSnapshot = snap;
+    updateTrayFromSnapshot(snap);
+    broadcastSystemSnapshot(snap);
+    if (
+      currentSettings.showDesktopPet &&
+      petWindow &&
+      !petWindow.isDestroyed() &&
+      petWindow.isVisible()
+    ) {
+      pinPetOnTop();
+    }
+    return snap;
+  } catch {
+    return lastSnapshot;
+  } finally {
+    telemetryInFlight = false;
+  }
+}
+
+function scheduleTelemetryPoll(delayMs?: number): void {
+  if (isQuitting) return;
+  if (telemetryTimer) {
+    clearTimeout(telemetryTimer);
+    telemetryTimer = null;
+  }
+  const delay = delayMs ?? getTelemetryIntervalMs();
+  currentTelemetryIntervalMs = delay;
+  telemetryTimer = setTimeout(() => {
+    telemetryTimer = null;
+    if (isQuitting) return;
+    void pollAndBroadcastSystemSnapshot().finally(() => {
+      scheduleTelemetryPoll();
+    });
+  }, delay);
+}
+
+function rescheduleTelemetryIfNeeded(): void {
+  if (isQuitting || !telemetryTimer) return;
+  const desired = getTelemetryIntervalMs();
+  if (desired !== currentTelemetryIntervalMs) {
+    scheduleTelemetryPoll(desired);
+  }
+}
+
 function setupTray(): void {
   if (tray) return;
   tray = new Tray(createTrayNativeImage());
@@ -445,13 +539,9 @@ function setupTray(): void {
   if (process.platform === 'win32') {
     tray.on('click', () => showAndFocusWindow());
   }
-  void refreshTrayStats();
-  trayTimer = setInterval(() => {
-    void refreshTrayStats();
-    if (currentSettings.showDesktopPet && petWindow && !petWindow.isDestroyed() && petWindow.isVisible()) {
-      pinPetOnTop();
-    }
-  }, 5000);
+  if (lastSnapshot) {
+    updateTrayFromSnapshot(lastSnapshot);
+  }
 }
 
 function createWindow(): void {
@@ -489,6 +579,10 @@ function createWindow(): void {
   mainWindow.on('enter-full-screen', keepPetAboveMain);
   mainWindow.on('leave-full-screen', keepPetAboveMain);
   mainWindow.on('focus', keepPetAboveMain);
+  mainWindow.on('show', rescheduleTelemetryIfNeeded);
+  mainWindow.on('hide', rescheduleTelemetryIfNeeded);
+  mainWindow.on('minimize', rescheduleTelemetryIfNeeded);
+  mainWindow.on('restore', rescheduleTelemetryIfNeeded);
 
   mainWindow.on('close', (event) => {
     if (!isQuitting && currentSettings.minimizeToTray) {
@@ -499,6 +593,7 @@ function createWindow(): void {
 
   mainWindow.on('closed', () => {
     mainWindow = null;
+    rescheduleTelemetryIfNeeded();
   });
 
   const devServerUrl = process.env.VITE_DEV_SERVER_URL;
@@ -510,7 +605,12 @@ function createWindow(): void {
 }
 
 function registerIpcHandlers(): void {
-  ipcMain.handle('system:snapshot', () => getSystemSnapshot());
+  ipcMain.handle('system:snapshot', async () => {
+    const snap = await getSystemSnapshot();
+    lastSnapshot = snap;
+    updateTrayFromSnapshot(snap);
+    return snap;
+  });
   ipcMain.handle('process:list', () => getRunningProcesses());
   ipcMain.handle('process:terminate', (_e, pids: number[], force?: boolean) =>
     terminateProcesses(pids, force)
@@ -548,6 +648,8 @@ function registerIpcHandlers(): void {
   ipcMain.handle('search:files', (_e, query: FileSearchQuery) => searchFiles(query));
   ipcMain.handle('media:scan', (_e, query: MediaScanQuery) => scanMedia(query));
   ipcMain.handle('preview:get', (_e, targetPath: string) => getFilePreview(targetPath));
+  ipcMain.handle('cache:stats', () => getThumbnailCacheStats());
+  ipcMain.handle('cache:clear', () => clearThumbnailCache());
 
   ipcMain.handle(
     'duplicates:scan',
@@ -632,7 +734,8 @@ function registerIpcHandlers(): void {
     }
 
     broadcastSettings();
-    void refreshTrayStats();
+    refreshTrayUI();
+    rescheduleTelemetryIfNeeded();
     return currentSettings;
   });
 
@@ -667,7 +770,7 @@ function registerIpcHandlers(): void {
     const menu = Menu.buildFromTemplate([
       { label: '打开 TidyDisk 主界面', click: () => showAndFocusWindow('dashboard') },
       { label: '快速查找文件', click: () => showAndFocusWindow('search') },
-      { label: '图片与视频媒体库', click: () => showAndFocusWindow('media') },
+      { label: '打开画廊', click: () => showAndFocusWindow('media') },
       { label: '去清理垃圾文件', click: () => showAndFocusWindow('cleaner') },
       { label: '空间分析', click: () => showAndFocusWindow('analyzer') },
       { label: '一键智能整理', click: () => showAndFocusWindow('organizer') },
@@ -795,6 +898,14 @@ app.whenReady().then(async () => {
     createPetWindow();
   }
 
+  // Non-blocking background LRU pruning of thumbnail & preview caches on startup
+  void pruneThumbnailCache();
+
+  // Centralized single-source system telemetry loop (2.5s active / 5s tray-only)
+  void pollAndBroadcastSystemSnapshot().finally(() => {
+    scheduleTelemetryPoll();
+  });
+
   app.on('activate', () => {
     showAndFocusWindow();
   });
@@ -803,9 +914,9 @@ app.whenReady().then(async () => {
 app.on('before-quit', () => {
   isQuitting = true;
   watcherService?.stop();
-  if (trayTimer) {
-    clearInterval(trayTimer);
-    trayTimer = null;
+  if (telemetryTimer) {
+    clearTimeout(telemetryTimer);
+    telemetryTimer = null;
   }
   if (petMoveTimer) {
     clearTimeout(petMoveTimer);
