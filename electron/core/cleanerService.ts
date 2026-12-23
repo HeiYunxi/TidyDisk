@@ -366,10 +366,10 @@ export async function executeCleanup(
   let deletedCount = 0;
   const failed: Array<{ path: string; error: string }> = [];
 
-  // Deduplicate and remove nested child paths when an ancestor is also selected
-  const uniquePaths = filterNestedPaths(paths);
+  const dedupedInputs = Array.from(new Set(paths.map((p) => path.resolve(p))));
+  const allowedPaths: string[] = [];
 
-  for (const target of uniquePaths) {
+  for (const target of dedupedInputs) {
     if (isProtectedPath(target)) {
       failed.push({ path: target, error: '受系统安全策略保护，禁止删除该路径' });
       continue;
@@ -382,6 +382,13 @@ export async function executeCleanup(
       failed.push({ path: target, error: '该目录包含白名单保护路径，已受保护禁止删除' });
       continue;
     }
+    allowedPaths.push(target);
+  }
+
+  // Deduplicate and remove nested child paths only among allowed deletion targets
+  const uniquePaths = filterNestedPaths(allowedPaths);
+
+  for (const target of uniquePaths) {
 
     try {
       const st = await fs.promises.lstat(target);
