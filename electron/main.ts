@@ -46,7 +46,7 @@ let historyStore: OrganizeHistoryStore;
 let settingsStore: SettingsStore;
 let watcherService: DirectoryWatcherService;
 
-const PET_WIDTH = 176;
+const PET_WIDTH = 194;
 const PET_HEIGHT = 204;
 
 function formatBytesCompact(bytes: number): string {
@@ -219,8 +219,22 @@ function getValidPetPosition(): { x: number; y: number } {
   };
 }
 
+function pinPetOnTop(): void {
+  if (!petWindow || petWindow.isDestroyed()) return;
+  if (process.platform === 'darwin') {
+    petWindow.setVisibleOnAllWorkspaces(true, {
+      visibleOnFullScreen: true,
+      skipTransformProcessType: true,
+    });
+    petWindow.setAlwaysOnTop(true, 'screen-saver', 1);
+  } else {
+    petWindow.setAlwaysOnTop(true, 'screen-saver', 1);
+  }
+}
+
 function createPetWindow(): void {
   if (petWindow && !petWindow.isDestroyed()) {
+    pinPetOnTop();
     petWindow.showInactive();
     return;
   }
@@ -232,6 +246,7 @@ function createPetWindow(): void {
     height: PET_HEIGHT,
     x: pos.x,
     y: pos.y,
+    type: process.platform === 'darwin' ? 'panel' : undefined,
     frame: false,
     transparent: true,
     resizable: false,
@@ -250,16 +265,22 @@ function createPetWindow(): void {
     },
   });
 
-  if (process.platform === 'darwin') {
-    petWindow.setAlwaysOnTop(true, 'floating');
-    petWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  } else {
-    petWindow.setAlwaysOnTop(true, 'screen-saver');
-  }
+  pinPetOnTop();
 
   petWindow.once('ready-to-show', () => {
     if (currentSettings.showDesktopPet) {
+      pinPetOnTop();
       petWindow?.showInactive();
+    }
+  });
+
+  petWindow.on('show', () => {
+    pinPetOnTop();
+  });
+
+  petWindow.on('blur', () => {
+    if (currentSettings.showDesktopPet) {
+      pinPetOnTop();
     }
   });
 
@@ -400,6 +421,9 @@ function setupTray(): void {
   void refreshTrayStats();
   trayTimer = setInterval(() => {
     void refreshTrayStats();
+    if (currentSettings.showDesktopPet && petWindow && !petWindow.isDestroyed() && petWindow.isVisible()) {
+      pinPetOnTop();
+    }
   }, 5000);
 }
 
@@ -427,6 +451,17 @@ function createWindow(): void {
   mainWindow.once('ready-to-show', () => {
     mainWindow?.show();
   });
+
+  const keepPetAboveMain = () => {
+    if (currentSettings.showDesktopPet && petWindow && !petWindow.isDestroyed()) {
+      pinPetOnTop();
+      petWindow.showInactive();
+    }
+  };
+  mainWindow.on('maximize', keepPetAboveMain);
+  mainWindow.on('enter-full-screen', keepPetAboveMain);
+  mainWindow.on('leave-full-screen', keepPetAboveMain);
+  mainWindow.on('focus', keepPetAboveMain);
 
   mainWindow.on('close', (event) => {
     if (!isQuitting && currentSettings.minimizeToTray) {
