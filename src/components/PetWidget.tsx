@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { EyeOff, LayoutDashboard, Trash2 } from 'lucide-react';
-import type { SystemSnapshot } from '../types/electron';
+import { EyeOff, LayoutDashboard, Lock, Trash2 } from 'lucide-react';
+import type { PetSkin, SystemSnapshot } from '../types/electron';
 import { formatBytes } from '../utils/format';
 
 type PetMood = 'calm' | 'busy' | 'alert';
@@ -11,7 +11,10 @@ function getMood(ramPct: number, cpuPct: number, diskPct: number): PetMood {
   return 'calm';
 }
 
-const MOOD_COLORS: Record<PetMood, { ring: string; bodyFrom: string; bodyTo: string; glow: string }> = {
+const MOOD_COLORS: Record<
+  PetMood,
+  { ring: string; bodyFrom: string; bodyTo: string; glow: string }
+> = {
   calm: {
     ring: '#38bdf8',
     bodyFrom: '#3b82f6',
@@ -38,6 +41,8 @@ export const PetWidget: React.FC = () => {
   const [poked, setPoked] = useState(false);
   const [speech, setSpeech] = useState<string | null>(null);
   const [dark, setDark] = useState(false);
+  const [skin, setSkin] = useState<PetSkin>('cat');
+  const [locked, setLocked] = useState(false);
 
   const dragRef = useRef<{
     active: boolean;
@@ -82,8 +87,7 @@ export const PetWidget: React.FC = () => {
   }, []);
 
   const handleDragStart = async (e: React.MouseEvent) => {
-    if (e.button !== 0) return;
-    // Ignore button clicks inside the hover action bar
+    if (e.button !== 0 || locked) return;
     if ((e.target as HTMLElement).closest('button')) return;
 
     const startScreenX = e.screenX;
@@ -115,10 +119,15 @@ export const PetWidget: React.FC = () => {
     const timer = setInterval(() => void poll(), 2000);
 
     void window.tidyApi.getSettings().then((s) => {
-      if (mounted) setDark(s.theme === 'dark');
+      if (!mounted) return;
+      setDark(s.theme === 'dark');
+      setSkin(s.petSkin || 'cat');
+      setLocked(Boolean(s.petLocked));
     });
     const unsub = window.tidyApi.onSettingsChanged((s) => {
       setDark(s.theme === 'dark');
+      setSkin(s.petSkin || 'cat');
+      setLocked(Boolean(s.petLocked));
     });
 
     return () => {
@@ -154,7 +163,11 @@ export const PetWidget: React.FC = () => {
         ? ['内存有点挤，快点清理吧!', '有点烫啦，去看看缓存吧~']
         : mood === 'busy'
         ? [`CPU ${cpuPct.toFixed(0)}%，干活中!`, `主盘还剩 ${diskFreeText}`]
-        : [`状态超棒! 盘余 ${diskFreeText}`, '双击我可以打开主界面~', '今天也要保持磁盘整洁!'];
+        : [
+            `状态超棒! 盘余 ${diskFreeText}`,
+            '双击打开主界面，右键换皮肤~',
+            '今天也要保持磁盘整洁!',
+          ];
 
     const next = lines[Math.floor(Math.random() * lines.length)];
     setSpeech(next);
@@ -177,149 +190,196 @@ export const PetWidget: React.FC = () => {
         {speech || (mood === 'alert' ? '内存偏高，点我清理!' : '')}
       </div>
 
-      {/* Draggable Pet Avatar */}
-      <div
-        className={`pet-stage ${poked ? 'pet-bounce' : ''} mood-${mood}`}
-        onClick={handlePoke}
-        onDoubleClick={() => void window.tidyApi.openMainWindow('dashboard')}
-        title="按住拖动位置 · 双击打开主界面 · 右键打开菜单"
-      >
-        <svg width="96" height="96" viewBox="0 0 96 96" style={{ overflow: 'visible' }}>
-          <defs>
-            <linearGradient id="petBodyGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor={palette.bodyFrom} />
-              <stop offset="100%" stopColor={palette.bodyTo} />
-            </linearGradient>
-            <filter id="petGlow" x="-30%" y="-30%" width="160%" height="160%">
-              <feDropShadow dx="0" dy="4" stdDeviation="5" floodColor={palette.glow} />
-            </filter>
-          </defs>
+      {/* Avatar Stage (hidden in minimal pill skin) */}
+      {skin !== 'pill' && (
+        <div
+          className={`pet-stage ${poked ? 'pet-bounce' : ''} mood-${mood}`}
+          style={{ cursor: locked ? 'default' : 'grab' }}
+          onClick={handlePoke}
+          onDoubleClick={() => void window.tidyApi.openMainWindow('dashboard')}
+          title={
+            locked
+              ? '位置已锁定 · 双击打开主界面 · 右键解锁或切换皮肤'
+              : '按住拖动位置 · 双击打开主界面 · 右键切换皮肤'
+          }
+        >
+          <svg width="96" height="96" viewBox="0 0 96 96" style={{ overflow: 'visible' }}>
+            <defs>
+              <linearGradient id="petBodyGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor={palette.bodyFrom} />
+                <stop offset="100%" stopColor={palette.bodyTo} />
+              </linearGradient>
+              <filter id="petGlow" x="-30%" y="-30%" width="160%" height="160%">
+                <feDropShadow dx="0" dy="4" stdDeviation="5" floodColor={palette.glow} />
+              </filter>
+            </defs>
 
-          {/* Outer RAM Progress Halo */}
-          <circle
-            cx="48"
-            cy="50"
-            r={radius}
-            fill="none"
-            stroke={dark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.12)'}
-            strokeWidth="5"
-          />
-          <circle
-            cx="48"
-            cy="50"
-            r={radius}
-            fill="none"
-            stroke={palette.ring}
-            strokeWidth="5"
-            strokeLinecap="round"
-            strokeDasharray={circumference}
-            strokeDashoffset={dashOffset}
-            transform="rotate(-90 48 50)"
-            style={{ transition: 'stroke-dashoffset 0.5s ease, stroke 0.3s ease' }}
-          />
+            {/* Outer RAM Progress Halo */}
+            <circle
+              cx="48"
+              cy="50"
+              r={radius}
+              fill="none"
+              stroke={dark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.12)'}
+              strokeWidth="5"
+            />
+            <circle
+              cx="48"
+              cy="50"
+              r={radius}
+              fill="none"
+              stroke={palette.ring}
+              strokeWidth="5"
+              strokeLinecap="round"
+              strokeDasharray={circumference}
+              strokeDashoffset={dashOffset}
+              transform="rotate(-90 48 50)"
+              style={{ transition: 'stroke-dashoffset 0.5s ease, stroke 0.3s ease' }}
+            />
 
-          {/* Cute Cat Ears */}
-          <path
-            d="M27 32 L23 15 L39 24 Z"
-            fill="url(#petBodyGrad)"
-            stroke="rgba(255,255,255,0.45)"
-            strokeWidth="1.5"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M69 32 L73 15 L57 24 Z"
-            fill="url(#petBodyGrad)"
-            stroke="rgba(255,255,255,0.45)"
-            strokeWidth="1.5"
-            strokeLinejoin="round"
-          />
-          {/* Inner Ear Blush */}
-          <path d="M27.5 28.5 L26 20 L34 25 Z" fill="#fbcfe8" opacity="0.7" />
-          <path d="M68.5 28.5 L70 20 L62 25 Z" fill="#fbcfe8" opacity="0.7" />
+            {skin === 'cat' ? (
+              <>
+                <path
+                  d="M27 32 L23 15 L39 24 Z"
+                  fill="url(#petBodyGrad)"
+                  stroke="rgba(255,255,255,0.45)"
+                  strokeWidth="1.5"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M69 32 L73 15 L57 24 Z"
+                  fill="url(#petBodyGrad)"
+                  stroke="rgba(255,255,255,0.45)"
+                  strokeWidth="1.5"
+                  strokeLinejoin="round"
+                />
+                <path d="M27.5 28.5 L26 20 L34 25 Z" fill="#fbcfe8" opacity="0.7" />
+                <path d="M68.5 28.5 L70 20 L62 25 Z" fill="#fbcfe8" opacity="0.7" />
 
-          {/* Main Chubby Spirit Body */}
-          <circle
-            cx="48"
-            cy="50"
-            r="30"
-            fill="url(#petBodyGrad)"
-            filter="url(#petGlow)"
-            stroke="rgba(255,255,255,0.4)"
-            strokeWidth="1.8"
-          />
+                <circle
+                  cx="48"
+                  cy="50"
+                  r="30"
+                  fill="url(#petBodyGrad)"
+                  filter="url(#petGlow)"
+                  stroke="rgba(255,255,255,0.4)"
+                  strokeWidth="1.8"
+                />
+                <ellipse cx="38" cy="34" rx="10" ry="5" fill="#ffffff" opacity="0.22" />
+                <ellipse cx="31" cy="54" rx="4.5" ry="2.6" fill="#f9a8d4" opacity="0.65" />
+                <ellipse cx="65" cy="54" rx="4.5" ry="2.6" fill="#f9a8d4" opacity="0.65" />
 
-          {/* Top Highlight */}
-          <ellipse cx="38" cy="34" rx="10" ry="5" fill="#ffffff" opacity="0.22" />
+                {mood === 'calm' && (
+                  <g>
+                    <circle cx="37" cy="48" r="3.6" fill="#ffffff" />
+                    <circle cx="59" cy="48" r="3.6" fill="#ffffff" />
+                    <circle cx="38" cy="47.2" r="1.4" fill="#0f172a" />
+                    <circle cx="60" cy="47.2" r="1.4" fill="#0f172a" />
+                    <path
+                      d="M43 56 Q48 61 53 56"
+                      fill="none"
+                      stroke="#ffffff"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                    />
+                  </g>
+                )}
 
-          {/* Cheek Blush */}
-          <ellipse cx="31" cy="54" rx="4.5" ry="2.6" fill="#f9a8d4" opacity="0.65" />
-          <ellipse cx="65" cy="54" rx="4.5" ry="2.6" fill="#f9a8d4" opacity="0.65" />
+                {mood === 'busy' && (
+                  <g>
+                    <path
+                      d="M33 47 Q37 44 41 47"
+                      fill="none"
+                      stroke="#ffffff"
+                      strokeWidth="2.6"
+                      strokeLinecap="round"
+                    />
+                    <path
+                      d="M55 47 Q59 44 63 47"
+                      fill="none"
+                      stroke="#ffffff"
+                      strokeWidth="2.6"
+                      strokeLinecap="round"
+                    />
+                    <circle cx="48" cy="57" r="2.6" fill="#ffffff" />
+                  </g>
+                )}
 
-          {/* Eyes & Mouth by Mood */}
-          {mood === 'calm' && (
-            <g className="pet-eyes">
-              <circle cx="37" cy="48" r="3.6" fill="#ffffff" />
-              <circle cx="59" cy="48" r="3.6" fill="#ffffff" />
-              <circle cx="38" cy="47.2" r="1.4" fill="#0f172a" />
-              <circle cx="60" cy="47.2" r="1.4" fill="#0f172a" />
-              <path
-                d="M43 56 Q48 61 53 56"
-                fill="none"
-                stroke="#ffffff"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-              />
-            </g>
-          )}
-
-          {mood === 'busy' && (
-            <g>
-              <path
-                d="M33 47 Q37 44 41 47"
-                fill="none"
-                stroke="#ffffff"
-                strokeWidth="2.6"
-                strokeLinecap="round"
-              />
-              <path
-                d="M55 47 Q59 44 63 47"
-                fill="none"
-                stroke="#ffffff"
-                strokeWidth="2.6"
-                strokeLinecap="round"
-              />
-              <circle cx="48" cy="57" r="2.6" fill="#ffffff" />
-            </g>
-          )}
-
-          {mood === 'alert' && (
-            <g>
-              <path
-                d="M34 45 L40 50 M40 45 L34 50"
-                stroke="#ffffff"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-              />
-              <path
-                d="M56 45 L62 50 M62 45 L56 50"
-                stroke="#ffffff"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-              />
-              <ellipse cx="48" cy="58" rx="4.5" ry="3" fill="#ffffff" />
-              {/* Animated Sweat Drop */}
-              <path
-                className="pet-sweat"
-                d="M68 35 C68 35 72 40 72 42.5 A4 4 0 0 1 64 42.5 C64 40 68 35 68 35 Z"
-                fill="#bae6fd"
-              />
-            </g>
-          )}
-        </svg>
-      </div>
+                {mood === 'alert' && (
+                  <g>
+                    <path
+                      d="M34 45 L40 50 M40 45 L34 50"
+                      stroke="#ffffff"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                    />
+                    <path
+                      d="M56 45 L62 50 M62 45 L56 50"
+                      stroke="#ffffff"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                    />
+                    <ellipse cx="48" cy="58" rx="4.5" ry="3" fill="#ffffff" />
+                    <path
+                      className="pet-sweat"
+                      d="M68 35 C68 35 72 40 72 42.5 A4 4 0 0 1 64 42.5 C64 40 68 35 68 35 Z"
+                      fill="#bae6fd"
+                    />
+                  </g>
+                )}
+              </>
+            ) : (
+              /* Orb Skin: sleek futuristic core gauge */
+              <>
+                <circle
+                  cx="48"
+                  cy="50"
+                  r="30"
+                  fill="url(#petBodyGrad)"
+                  filter="url(#petGlow)"
+                  stroke="rgba(255,255,255,0.45)"
+                  strokeWidth="2"
+                />
+                <circle
+                  cx="48"
+                  cy="50"
+                  r="23"
+                  fill="rgba(15,23,42,0.22)"
+                  stroke="rgba(255,255,255,0.2)"
+                  strokeWidth="1"
+                />
+                <text
+                  x="48"
+                  y="52"
+                  textAnchor="middle"
+                  fill="#ffffff"
+                  fontSize="17"
+                  fontWeight="800"
+                >
+                  {Math.round(ramPct)}%
+                </text>
+                <text
+                  x="48"
+                  y="64"
+                  textAnchor="middle"
+                  fill="rgba(255,255,255,0.85)"
+                  fontSize="9"
+                  fontWeight="600"
+                >
+                  RAM
+                </text>
+              </>
+            )}
+          </svg>
+        </div>
+      )}
 
       {/* Live Telemetry Capsule / Hover Action Bar */}
-      <div className="pet-pill">
+      <div
+        className="pet-pill"
+        style={{ cursor: locked ? 'default' : 'grab' }}
+        onDoubleClick={() => void window.tidyApi.openMainWindow('dashboard')}
+      >
         {!hovered ? (
           <div className="pet-stats">
             <div className="pet-stat-row">
@@ -329,11 +389,12 @@ export const PetWidget: React.FC = () => {
               <span className="pet-sep">·</span>
               <span>CPU</span>
               <strong>{Math.round(cpuPct)}%</strong>
+              {locked && <Lock size={10} style={{ opacity: 0.6, marginLeft: 2 }} />}
             </div>
             <div className="pet-disk-sub">主盘可用 {diskFreeText}</div>
           </div>
         ) : (
-          <div className="pet-actions no-drag">
+          <div className="pet-actions">
             <button
               className="pet-btn"
               title="打开主界面"
