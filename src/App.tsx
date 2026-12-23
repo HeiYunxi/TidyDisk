@@ -14,6 +14,7 @@ import { CleanerView } from './components/CleanerView';
 import { AnalyzerView } from './components/AnalyzerView';
 import { DuplicatesView } from './components/DuplicatesView';
 import { OrganizerView } from './components/OrganizerView';
+import { NetworkView } from './components/NetworkView';
 import { SettingsView } from './components/SettingsView';
 
 const TAB_TITLES: Record<NavTab, string> = {
@@ -24,6 +25,7 @@ const TAB_TITLES: Record<NavTab, string> = {
   analyzer: '磁盘空间占用与大文件分析',
   duplicates: '重复文件查重与空目录清理',
   organizer: '文件智能整理（预览 & 一键撤销）',
+  network: '网络诊断、连接抓取与端口工具',
   settings: '应用设置与 AI 接口配置',
 };
 
@@ -284,6 +286,12 @@ export function App() {
                 watchConfig={settings.watchConfig}
                 onOpenSettings={() => selectTab('settings')}
               />
+            </div>
+          )}
+
+          {visitedTabs.has('network') && (
+            <div style={{ display: activeTab === 'network' ? 'block' : 'none' }}>
+              <NetworkView isActive={activeTab === 'network'} />
             </div>
           )}
 

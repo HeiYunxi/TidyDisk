@@ -17,6 +17,14 @@ import zlib from 'zlib';
 import { getQuickDirectories } from './core/platform';
 import { getSystemSnapshot } from './core/systemMonitor';
 import { getRunningProcesses, terminateProcesses } from './core/processMonitor';
+import {
+  getActiveConnections,
+  getNetworkEnvironment,
+  lookupDns,
+  pingHost,
+  probeTcpPort,
+  runConnectivityCheck,
+} from './core/networkService';
 import { executeCleanup, scanCleanableFiles, scanDevJunkInDirectory } from './core/cleanerService';
 import { CLEANER_RULES } from './core/cleanerRules';
 import { CleanupHistoryStore } from './core/cleanupHistoryStore';
@@ -42,6 +50,7 @@ import { DirectoryWatcherService } from './core/watcherService';
 import {
   AppSettings,
   DeleteMode,
+  DnsRecordType,
   FileSearchQuery,
   MediaScanQuery,
   OrganizePlan,
@@ -419,6 +428,7 @@ function updateTrayFromSnapshot(snap: SystemSnapshot): void {
       { label: '打开 TidyDisk 主界面', click: () => showAndFocusWindow('dashboard') },
       { label: '快速查找文件', click: () => showAndFocusWindow('search') },
       { label: '打开画廊', click: () => showAndFocusWindow('media') },
+      { label: '网络诊断', click: () => showAndFocusWindow('network') },
       { label: '扫描可清理文件', click: () => showAndFocusWindow('cleaner') },
       { label: '智能整理文件', click: () => showAndFocusWindow('organizer') },
       { type: 'separator' },
@@ -615,6 +625,16 @@ function registerIpcHandlers(): void {
   ipcMain.handle('process:terminate', (_e, pids: number[], force?: boolean) =>
     terminateProcesses(pids, force)
   );
+  ipcMain.handle('network:env', () => getNetworkEnvironment());
+  ipcMain.handle('network:connections', () => getActiveConnections());
+  ipcMain.handle('network:check', () => runConnectivityCheck());
+  ipcMain.handle('network:dns', (_e, host: string, recordType?: DnsRecordType) =>
+    lookupDns(host, recordType)
+  );
+  ipcMain.handle('network:tcp', (_e, host: string, port: number, timeoutMs?: number) =>
+    probeTcpPort(host, port, timeoutMs)
+  );
+  ipcMain.handle('network:ping', (_e, host: string, count?: number) => pingHost(host, count));
   ipcMain.handle('system:quickDirs', () => getQuickDirectories());
 
   ipcMain.handle('cleaner:scan', () => {
@@ -771,6 +791,7 @@ function registerIpcHandlers(): void {
       { label: '打开 TidyDisk 主界面', click: () => showAndFocusWindow('dashboard') },
       { label: '快速查找文件', click: () => showAndFocusWindow('search') },
       { label: '打开画廊', click: () => showAndFocusWindow('media') },
+      { label: '网络诊断', click: () => showAndFocusWindow('network') },
       { label: '去清理垃圾文件', click: () => showAndFocusWindow('cleaner') },
       { label: '空间分析', click: () => showAndFocusWindow('analyzer') },
       { label: '一键智能整理', click: () => showAndFocusWindow('organizer') },
