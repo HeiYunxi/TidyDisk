@@ -301,7 +301,10 @@ describe('directory watcher auto-organize service', () => {
 
       const expectedMovedPath = path.join(watchDir, '文档', 'report.pdf');
       const deadline = Date.now() + 3000;
-      while (!fs.existsSync(expectedMovedPath) && Date.now() < deadline) {
+      while (
+        (!fs.existsSync(expectedMovedPath) || watcher.getStatus().totalAutoMoved < 1) &&
+        Date.now() < deadline
+      ) {
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
 
