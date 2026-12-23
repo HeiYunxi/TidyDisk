@@ -23,7 +23,15 @@ import {
   undoOrganizeBatch,
 } from './core/organizerService';
 import { DEFAULT_SETTINGS, SettingsStore } from './core/settingsStore';
-import { AppSettings, DeleteMode, OrganizePlan, OrganizeRuleConfig } from './core/types';
+import { DirectoryWatcherService } from './core/watcherService';
+import {
+  AppSettings,
+  DeleteMode,
+  OrganizePlan,
+  OrganizeRuleConfig,
+  WatchOrganizeConfig,
+  WatchStatus,
+} from './core/types';
 
 let mainWindow: BrowserWindow | null = null;
 let petWindow: BrowserWindow | null = null;
@@ -32,9 +40,11 @@ let trayTimer: NodeJS.Timeout | null = null;
 let petMoveTimer: NodeJS.Timeout | null = null;
 let isQuitting = false;
 let currentSettings: AppSettings = { ...DEFAULT_SETTINGS };
+let lastWatcherStatusKey = '';
 
 let historyStore: OrganizeHistoryStore;
 let settingsStore: SettingsStore;
+let watcherService: DirectoryWatcherService;
 
 const PET_WIDTH = 176;
 const PET_HEIGHT = 204;
@@ -138,12 +148,34 @@ function createTrayNativeImage(): Electron.NativeImage {
   return img;
 }
 
+function applyAutoLaunchSetting(enabled: boolean): void {
+  try {
+    app.setLoginItemSettings({
+      openAtLogin: enabled,
+      openAsHidden: currentSettings.minimizeToTray,
+    });
+  } catch {
+    // Safe fallback when running unpacked/dev or unsupported platform
+  }
+}
+
 function broadcastSettings(): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('settings:updated', currentSettings);
   }
   if (petWindow && !petWindow.isDestroyed()) {
     petWindow.webContents.send('settings:updated', currentSettings);
+  }
+}
+
+function broadcastWatcherStatus(status?: WatchStatus): void {
+  const payload = status ?? watcherService?.getStatus();
+  if (!payload) return;
+  const key = JSON.stringify(payload);
+  if (key === lastWatcherStatusKey) return;
+  lastWatcherStatusKey = key;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('watcher:status', payload);
   }
 }
 
@@ -314,6 +346,20 @@ async function refreshTrayStats(): Promise<void> {
         },
       },
       {
+        label: '开机自动启动 TidyDisk',
+        type: 'checkbox',
+        checked: currentSettings.autoLaunch,
+        click: async (menuItem) => {
+          currentSettings = await settingsStore.save({
+            ...currentSettings,
+            autoLaunch: menuItem.checked,
+          });
+          applyAutoLaunchSetting(currentSettings.autoLaunch);
+          broadcastSettings();
+          void refreshTrayStats();
+        },
+      },
+      {
         label: '关闭窗口时最小化到托盘',
         type: 'checkbox',
         checked: currentSettings.minimizeToTray,
@@ -322,6 +368,9 @@ async function refreshTrayStats(): Promise<void> {
             ...currentSettings,
             minimizeToTray: menuItem.checked,
           });
+          if (currentSettings.autoLaunch) {
+            applyAutoLaunchSetting(true);
+          }
           broadcastSettings();
         },
       },
@@ -431,12 +480,46 @@ function registerIpcHandlers(): void {
     undoOrganizeBatch(batchId, historyStore)
   );
 
+  ipcMain.handle('watcher:status', () => watcherService.getStatus());
+  ipcMain.handle('watcher:update', async (_e, config: WatchOrganizeConfig) => {
+    const normalized: WatchOrganizeConfig = {
+      enabled: Boolean(config.enabled),
+      targetDir: (config.targetDir || '').trim(),
+      strategy: config.strategy || 'by-type',
+      dateFormat: config.dateFormat || 'YYYY-MM',
+      debounceSeconds:
+        typeof config.debounceSeconds === 'number' && config.debounceSeconds > 0
+          ? config.debounceSeconds
+          : 5,
+    };
+
+    const status = normalized.enabled
+      ? watcherService.start(normalized)
+      : watcherService.stop();
+
+    currentSettings = await settingsStore.save({
+      ...currentSettings,
+      watchConfig: {
+        ...normalized,
+        enabled: status.running,
+      },
+    });
+
+    broadcastSettings();
+    broadcastWatcherStatus(status);
+    return status;
+  });
+
   ipcMain.handle('settings:get', () => settingsStore.load());
   ipcMain.handle('settings:save', async (_e, next: AppSettings) => {
     const prevPet = currentSettings.showDesktopPet;
+    const prevAutoLaunch = currentSettings.autoLaunch;
+    const prevMinimizeToTray = currentSettings.minimizeToTray;
+
     currentSettings = await settingsStore.save({
       ...next,
       petPosition: next.petPosition ?? currentSettings.petPosition,
+      watchConfig: next.watchConfig ?? currentSettings.watchConfig,
     });
 
     if (prevPet !== currentSettings.showDesktopPet) {
@@ -445,6 +528,13 @@ function registerIpcHandlers(): void {
       } else if (petWindow && !petWindow.isDestroyed()) {
         petWindow.hide();
       }
+    }
+
+    if (
+      prevAutoLaunch !== currentSettings.autoLaunch ||
+      (currentSettings.autoLaunch && prevMinimizeToTray !== currentSettings.minimizeToTray)
+    ) {
+      applyAutoLaunchSetting(currentSettings.autoLaunch);
     }
 
     broadcastSettings();
@@ -560,6 +650,21 @@ app.whenReady().then(async () => {
   settingsStore = new SettingsStore(userDataDir);
   currentSettings = await settingsStore.load();
 
+  watcherService = new DirectoryWatcherService(historyStore, {
+    onAutoOrganized: (status) => {
+      broadcastWatcherStatus(status);
+    },
+    onStatusChange: (status) => {
+      broadcastWatcherStatus(status);
+    },
+  });
+
+  applyAutoLaunchSetting(currentSettings.autoLaunch);
+
+  if (currentSettings.watchConfig?.enabled && currentSettings.watchConfig.targetDir) {
+    watcherService.start(currentSettings.watchConfig);
+  }
+
   registerIpcHandlers();
   createWindow();
   setupTray();
@@ -575,6 +680,7 @@ app.whenReady().then(async () => {
 
 app.on('before-quit', () => {
   isQuitting = true;
+  watcherService?.stop();
   if (trayTimer) {
     clearInterval(trayTimer);
     trayTimer = null;

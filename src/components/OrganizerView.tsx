@@ -1,18 +1,22 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   ArrowRight,
   Bot,
   Calendar,
   CheckCircle2,
+  Clock,
   Eye,
   FolderKanban,
   FolderSearch,
   History,
   Layers,
   Play,
+  Radio,
   RefreshCw,
   RotateCcw,
   Settings,
+  ShieldCheck,
   Sparkles,
 } from 'lucide-react';
 import type {
@@ -21,14 +25,24 @@ import type {
   OrganizePlan,
   OrganizeStrategy,
   QuickDirectory,
+  WatchOrganizeConfig,
+  WatchStatus,
 } from '../types/electron';
 import { formatBytes, formatDateTime } from '../utils/format';
 
 interface OrganizerViewProps {
   quickDirs: QuickDirectory[];
   aiConfig: AIProviderConfig;
+  watchConfig: WatchOrganizeConfig;
   onOpenSettings: () => void;
 }
+
+const WATCH_DEBOUNCE_OPTIONS = [
+  { value: 3, label: '3 秒（极速响应）' },
+  { value: 5, label: '5 秒（推荐）' },
+  { value: 15, label: '15 秒（适合大文件下载）' },
+  { value: 30, label: '30 秒（宽松等待）' },
+];
 
 const STRATEGIES: Array<{
   id: OrganizeStrategy;
@@ -65,6 +79,7 @@ const STRATEGIES: Array<{
 export const OrganizerView: React.FC<OrganizerViewProps> = ({
   quickDirs,
   aiConfig,
+  watchConfig,
   onOpenSettings,
 }) => {
   const defaultDownloads = quickDirs.find((d) => d.id === 'downloads' && d.exists)?.path || '';
@@ -86,20 +101,129 @@ export const OrganizerView: React.FC<OrganizerViewProps> = ({
     null
   );
 
-  const loadHistory = async () => {
+  // Real-time folder watcher state
+  const [watchDraft, setWatchDraft] = useState<WatchOrganizeConfig>(() => ({
+    ...watchConfig,
+    targetDir: watchConfig.targetDir || defaultDownloads,
+  }));
+  const [watchStatus, setWatchStatus] = useState<WatchStatus>({
+    running: false,
+    targetDir: watchConfig.targetDir || '',
+    totalAutoMoved: 0,
+    lastRunAt: null,
+    lastError: null,
+  });
+  const [watchSaving, setWatchSaving] = useState(false);
+  const lastWatchMovedRef = useRef(0);
+  const lastWatchRunRef = useRef<number | null>(null);
+
+  const loadHistory = useCallback(async () => {
     const batches = await window.tidyApi.getOrganizeHistory();
     setHistory(batches);
-  };
+  }, []);
 
   useEffect(() => {
     void loadHistory();
-  }, []);
+  }, [loadHistory]);
+
+  useEffect(() => {
+    let mounted = true;
+    void window.tidyApi.getWatcherStatus().then((status) => {
+      if (!mounted) return;
+      setWatchStatus(status);
+      lastWatchMovedRef.current = status.totalAutoMoved;
+      lastWatchRunRef.current = status.lastRunAt;
+    });
+
+    const unsub = window.tidyApi.onWatcherStatus((status) => {
+      setWatchStatus(status);
+      const hasNewAutoMove =
+        status.totalAutoMoved > lastWatchMovedRef.current ||
+        (status.lastRunAt !== null && status.lastRunAt !== lastWatchRunRef.current);
+      if (hasNewAutoMove) {
+        lastWatchMovedRef.current = status.totalAutoMoved;
+        lastWatchRunRef.current = status.lastRunAt;
+        void loadHistory();
+      }
+    });
+
+    return () => {
+      mounted = false;
+      unsub();
+    };
+  }, [loadHistory]);
+
+  useEffect(() => {
+    setWatchDraft((prev) => ({
+      ...watchConfig,
+      targetDir: watchConfig.targetDir || prev.targetDir || defaultDownloads,
+    }));
+  }, [watchConfig, defaultDownloads]);
+
+  useEffect(() => {
+    if (!watchDraft.targetDir && (targetDir || defaultDownloads)) {
+      setWatchDraft((prev) =>
+        prev.targetDir ? prev : { ...prev, targetDir: targetDir || defaultDownloads }
+      );
+    }
+  }, [watchDraft.targetDir, targetDir, defaultDownloads]);
 
   useEffect(() => {
     if (!targetDir && defaultDownloads) {
       setTargetDir(defaultDownloads);
     }
   }, [defaultDownloads, targetDir]);
+
+  const applyWatchConfig = async (nextConfig: WatchOrganizeConfig) => {
+    setWatchSaving(true);
+    try {
+      const nextStatus = await window.tidyApi.updateWatcherConfig(nextConfig);
+      setWatchStatus(nextStatus);
+      setWatchDraft((prev) => ({
+        ...nextConfig,
+        enabled: nextStatus.running,
+        targetDir: nextConfig.targetDir || prev.targetDir,
+      }));
+      if (nextStatus.lastError) {
+        setBanner({ type: 'warning', text: nextStatus.lastError });
+      }
+    } finally {
+      setWatchSaving(false);
+    }
+  };
+
+  const handleWatchToggle = () => {
+    const effectiveDir = (watchDraft.targetDir || targetDir || defaultDownloads).trim();
+    if (!watchStatus.running && !effectiveDir) {
+      setBanner({ type: 'warning', text: '请先选择需要实时监听整理的文件夹。' });
+      return;
+    }
+    void applyWatchConfig({
+      ...watchDraft,
+      targetDir: effectiveDir,
+      enabled: !watchStatus.running,
+    });
+  };
+
+  const handleWatchBrowse = async () => {
+    const picked = await window.tidyApi.selectFolder(
+      watchDraft.targetDir || targetDir || undefined
+    );
+    if (!picked) return;
+    const next = { ...watchDraft, targetDir: picked };
+    setWatchDraft(next);
+    if (watchStatus.running) {
+      void applyWatchConfig({ ...next, enabled: true });
+    }
+  };
+
+  const handleWatchFieldChange = (patch: Partial<WatchOrganizeConfig>) => {
+    const next = { ...watchDraft, ...patch };
+    setWatchDraft(next);
+    if (watchStatus.running) {
+      void applyWatchConfig({ ...next, enabled: true });
+    }
+  };
 
   const parseCustomMappings = (): Record<string, string> => {
     const map: Record<string, string> = {};
@@ -481,6 +605,156 @@ export const OrganizerView: React.FC<OrganizerViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Real-Time Auto-Organize Folder Watcher */}
+      <div className="card stack-md">
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+            <div className="card-title">
+              <Radio size={17} color={watchStatus.running ? 'var(--success)' : 'var(--accent)'} />
+              自动监听整理守护
+            </div>
+            {watchStatus.running ? (
+              <span className="badge badge-safe">
+                <Radio size={12} /> 实时运行中
+              </span>
+            ) : (
+              <span className="badge badge-neutral">未开启</span>
+            )}
+            <span className="badge badge-info">
+              已自动整理 {watchStatus.totalAutoMoved} 个文件
+            </span>
+            {watchStatus.lastRunAt && (
+              <span className="muted" style={{ fontSize: 12 }}>
+                上次自动归类：{formatDateTime(watchStatus.lastRunAt)}
+              </span>
+            )}
+          </div>
+
+          <div className="row" style={{ gap: 8 }}>
+            <span className="muted" style={{ fontSize: 12.5 }}>
+              {watchStatus.running ? '守护已开启' : '开启实时守护'}
+            </span>
+            <button
+              className={`switch ${watchStatus.running ? 'on' : ''}`}
+              disabled={watchSaving}
+              onClick={handleWatchToggle}
+              title="开启或停止目录自动监听整理守护"
+            />
+          </div>
+        </div>
+
+        <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+          <input
+            className="input mono"
+            style={{ flex: '1 1 280px' }}
+            value={watchDraft.targetDir}
+            onChange={(e) => setWatchDraft({ ...watchDraft, targetDir: e.target.value })}
+            onBlur={() => {
+              if (watchStatus.running && watchDraft.targetDir.trim() !== watchStatus.targetDir) {
+                void applyWatchConfig({ ...watchDraft, enabled: true });
+              }
+            }}
+            placeholder="选择自动监听的目录（默认：下载 Downloads）"
+          />
+          <button className="btn" onClick={handleWatchBrowse} disabled={watchSaving}>
+            <FolderSearch size={15} />
+            选择监听目录
+          </button>
+          {targetDir && targetDir !== watchDraft.targetDir && (
+            <button
+              className="btn btn-sm"
+              disabled={watchSaving}
+              onClick={() => handleWatchFieldChange({ targetDir })}
+            >
+              同步上方目录
+            </button>
+          )}
+        </div>
+
+        <div className="row-wrap" style={{ gap: 14 }}>
+          <div className="row" style={{ gap: 6 }}>
+            <span className="muted" style={{ fontSize: 12.5 }}>
+              整理策略：
+            </span>
+            <select
+              className="select"
+              style={{ width: 165, padding: '6px 10px' }}
+              value={watchDraft.strategy}
+              disabled={watchSaving}
+              onChange={(e) =>
+                handleWatchFieldChange({
+                  strategy: e.target.value as WatchOrganizeConfig['strategy'],
+                })
+              }
+            >
+              <option value="by-type">按文件类型分类</option>
+              <option value="by-date">按修改时间归档</option>
+              <option value="by-type-date">类型 + 时间组合</option>
+            </select>
+          </div>
+
+          {(watchDraft.strategy === 'by-date' || watchDraft.strategy === 'by-type-date') && (
+            <div className="row" style={{ gap: 6 }}>
+              <span className="muted" style={{ fontSize: 12.5 }}>
+                时间粒度：
+              </span>
+              <select
+                className="select"
+                style={{ width: 135, padding: '6px 10px' }}
+                value={watchDraft.dateFormat}
+                disabled={watchSaving}
+                onChange={(e) =>
+                  handleWatchFieldChange({
+                    dateFormat: e.target.value as WatchOrganizeConfig['dateFormat'],
+                  })
+                }
+              >
+                <option value="YYYY-MM">按年月 (2026-12)</option>
+                <option value="YYYY">按年份 (2026)</option>
+              </select>
+            </div>
+          )}
+
+          <div className="row" style={{ gap: 6 }}>
+            <Clock size={14} className="muted" />
+            <span className="muted" style={{ fontSize: 12.5 }}>
+              防抖延迟：
+            </span>
+            <select
+              className="select"
+              style={{ width: 185, padding: '6px 10px' }}
+              value={watchDraft.debounceSeconds}
+              disabled={watchSaving}
+              onChange={(e) =>
+                handleWatchFieldChange({ debounceSeconds: Number(e.target.value) })
+              }
+            >
+              {WATCH_DEBOUNCE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {watchStatus.lastError && (
+          <div className="banner banner-warning">
+            <div className="row">
+              <AlertCircle size={15} />
+              <span>{watchStatus.lastError}</span>
+            </div>
+          </div>
+        )}
+
+        <div className="row muted" style={{ fontSize: 12, gap: 6 }}>
+          <ShieldCheck size={14} color="var(--success)" />
+          <span>
+            新文件落盘后等待防抖完成即自动归类，自动跳过隐藏文件及下载中临时文件（.crdownload / .part），所有批次均可随时在下方一键撤销。
+          </span>
+        </div>
+      </div>
 
       {/* Step 3: History & One-Click Undo */}
       <div className="card">
