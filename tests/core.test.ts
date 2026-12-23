@@ -12,6 +12,13 @@ import {
 import { analyzeDirectory } from '../electron/core/analyzerService';
 import { searchFiles } from '../electron/core/searchService';
 import { classifyPreviewKind, getFilePreview } from '../electron/core/previewService';
+import {
+  buildProcessSnapshot,
+  getRunningProcesses,
+  isProtectedProcess,
+  parsePsOutput,
+  parseWindowsProcessJson,
+} from '../electron/core/processMonitor';
 import { scanDuplicatesAndEmptyFolders } from '../electron/core/duplicateService';
 import {
   applyOrganizePlan,
@@ -359,5 +366,46 @@ describe('file preview service', () => {
     expect(logPreview.kind).toBe('text');
     expect(logPreview.truncated).toBe(true);
     expect(logPreview.textContent!.length).toBe(64 * 1024);
+  });
+});
+
+describe('running apps and process monitor', () => {
+  it('groups macOS app helpers, parses Windows JSON, and enforces protected process guards', async () => {
+    const samplePs = `
+  101     1  12.5 524288 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+  102   101   4.2 262144 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper (Renderer)
+  200     1   1.1  65536 /System/Library/CoreServices/WindowServer
+`;
+    const macProcs = parsePsOutput(samplePs);
+    expect(macProcs.length).toBe(3);
+
+    const snap = buildProcessSnapshot(macProcs, 16 * 1024 * 1024 * 1024);
+    expect(snap.totalApps).toBe(2);
+    const chrome = snap.apps.find((a) => a.appName === 'Google Chrome')!;
+    expect(chrome.processCount).toBe(2);
+    expect(chrome.totalMemoryBytes).toBe((524288 + 262144) * 1024);
+    expect(chrome.totalCpuPercent).toBe(16.7);
+    expect(chrome.protected).toBe(false);
+
+    const winServer = snap.apps.find((a) => a.appName === 'WindowServer')!;
+    expect(winServer.protected).toBe(true);
+
+    // Windows PowerShell JSON parsing (array & single object)
+    const winJson = JSON.stringify([
+      { Id: 4001, ProcessName: 'Code', WorkingSet64: 500_000_000, Path: 'C:\\Program Files\\VSCode\\Code.exe' },
+      { Id: 4002, ProcessName: 'lsass', WorkingSet64: 20_000_000, Path: 'C:\\Windows\\System32\\lsass.exe' },
+    ]);
+    const winProcs = parseWindowsProcessJson(winJson);
+    expect(winProcs.length).toBe(2);
+    expect(winProcs[0].protected).toBe(false);
+    expect(winProcs[1].protected).toBe(true);
+
+    expect(isProtectedProcess(process.pid, 'node')).toBe(true);
+    expect(isProtectedProcess(1, 'launchd')).toBe(true);
+    expect(isProtectedProcess(99999, 'Spotify', 'Spotify')).toBe(false);
+
+    const live = await getRunningProcesses();
+    expect(live.totalProcesses).toBeGreaterThan(0);
+    expect(live.totalApps).toBeGreaterThan(0);
   });
 });

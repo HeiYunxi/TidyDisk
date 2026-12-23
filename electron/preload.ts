@@ -15,8 +15,10 @@ import type {
   OrganizePlan,
   OrganizeRuleConfig,
   OrganizeUndoResult,
+  ProcessSnapshot,
   QuickDirectory,
   SystemSnapshot,
+  TerminateProcessResult,
   WatchOrganizeConfig,
   WatchStatus,
 } from './core/types';
@@ -24,6 +26,8 @@ import type {
 export interface TidyApi {
   platform: NodeJS.Platform;
   getSystemSnapshot: () => Promise<SystemSnapshot>;
+  getRunningProcesses: () => Promise<ProcessSnapshot>;
+  terminateProcesses: (pids: number[], force?: boolean) => Promise<TerminateProcessResult>;
   getQuickDirectories: () => Promise<QuickDirectory[]>;
   scanCleanable: () => Promise<CleanScanSummary>;
   scanDevJunk: (rootDir: string) => Promise<DevJunkProjectItem[]>;
@@ -62,6 +66,8 @@ export interface TidyApi {
 const tidyApi: TidyApi = {
   platform: process.platform,
   getSystemSnapshot: () => ipcRenderer.invoke('system:snapshot'),
+  getRunningProcesses: () => ipcRenderer.invoke('process:list'),
+  terminateProcesses: (pids, force) => ipcRenderer.invoke('process:terminate', pids, force),
   getQuickDirectories: () => ipcRenderer.invoke('system:quickDirs'),
   scanCleanable: () => ipcRenderer.invoke('cleaner:scan'),
   scanDevJunk: (rootDir) => ipcRenderer.invoke('cleaner:scanDevJunk', rootDir),

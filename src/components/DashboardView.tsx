@@ -13,6 +13,7 @@ import {
 import type { SystemSnapshot } from '../types/electron';
 import type { NavTab } from './Sidebar';
 import { formatBytes, formatUptime } from '../utils/format';
+import { ProcessMonitorCard } from './ProcessMonitorCard';
 
 interface DashboardViewProps {
   snapshot: SystemSnapshot | null;
@@ -315,6 +316,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Running Programs & Processes Monitor */}
+      <ProcessMonitorCard onTerminated={onRefresh} />
 
       {/* Disk Volumes */}
       <div className="card">

@@ -16,6 +16,7 @@ import { pathToFileURL } from 'url';
 import zlib from 'zlib';
 import { getQuickDirectories } from './core/platform';
 import { getSystemSnapshot } from './core/systemMonitor';
+import { getRunningProcesses, terminateProcesses } from './core/processMonitor';
 import { executeCleanup, scanCleanableFiles, scanDevJunkInDirectory } from './core/cleanerService';
 import { analyzeDirectory } from './core/analyzerService';
 import { searchFiles } from './core/searchService';
@@ -504,6 +505,10 @@ function createWindow(): void {
 
 function registerIpcHandlers(): void {
   ipcMain.handle('system:snapshot', () => getSystemSnapshot());
+  ipcMain.handle('process:list', () => getRunningProcesses());
+  ipcMain.handle('process:terminate', (_e, pids: number[], force?: boolean) =>
+    terminateProcesses(pids, force)
+  );
   ipcMain.handle('system:quickDirs', () => getQuickDirectories());
 
   ipcMain.handle('cleaner:scan', () => scanCleanableFiles());
