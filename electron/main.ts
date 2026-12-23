@@ -20,6 +20,7 @@ import { getRunningProcesses, terminateProcesses } from './core/processMonitor';
 import { executeCleanup, scanCleanableFiles, scanDevJunkInDirectory } from './core/cleanerService';
 import { analyzeDirectory } from './core/analyzerService';
 import { searchFiles } from './core/searchService';
+import { scanMedia } from './core/mediaService';
 import { getFilePreview, getThumbnailFile } from './core/previewService';
 import { scanDuplicatesAndEmptyFolders } from './core/duplicateService';
 import {
@@ -34,6 +35,7 @@ import {
   AppSettings,
   DeleteMode,
   FileSearchQuery,
+  MediaScanQuery,
   OrganizePlan,
   OrganizeRuleConfig,
   WatchOrganizeConfig,
@@ -376,6 +378,7 @@ async function refreshTrayStats(): Promise<void> {
       { type: 'separator' },
       { label: '打开 TidyDisk 主界面', click: () => showAndFocusWindow('dashboard') },
       { label: '快速查找文件', click: () => showAndFocusWindow('search') },
+      { label: '图片与视频媒体库', click: () => showAndFocusWindow('media') },
       { label: '扫描可清理文件', click: () => showAndFocusWindow('cleaner') },
       { label: '智能整理文件', click: () => showAndFocusWindow('organizer') },
       { type: 'separator' },
@@ -521,6 +524,7 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('analyzer:scan', (_e, rootPath: string) => analyzeDirectory(rootPath));
   ipcMain.handle('search:files', (_e, query: FileSearchQuery) => searchFiles(query));
+  ipcMain.handle('media:scan', (_e, query: MediaScanQuery) => scanMedia(query));
   ipcMain.handle('preview:get', (_e, targetPath: string) => getFilePreview(targetPath));
 
   ipcMain.handle(
@@ -635,6 +639,7 @@ function registerIpcHandlers(): void {
     const menu = Menu.buildFromTemplate([
       { label: '打开 TidyDisk 主界面', click: () => showAndFocusWindow('dashboard') },
       { label: '快速查找文件', click: () => showAndFocusWindow('search') },
+      { label: '图片与视频媒体库', click: () => showAndFocusWindow('media') },
       { label: '去清理垃圾文件', click: () => showAndFocusWindow('cleaner') },
       { label: '空间分析', click: () => showAndFocusWindow('analyzer') },
       { label: '一键智能整理', click: () => showAndFocusWindow('organizer') },

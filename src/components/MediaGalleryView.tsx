@@ -1,0 +1,833 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Calendar,
+  Check,
+  CheckSquare,
+  Copy,
+  ExternalLink,
+  Eye,
+  Film,
+  FolderOpen,
+  FolderSearch,
+  Image as ImageIcon,
+  Layers,
+  LayoutGrid,
+  LayoutList,
+  RefreshCw,
+  Search,
+  Square,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type {
+  DeleteMode,
+  MediaItem,
+  MediaScanResult,
+  MediaScope,
+  MediaSortBy,
+  MediaTypeFilter,
+} from '../types/electron';
+import { formatBytes, formatDateTime, formatDurationMs } from '../utils/format';
+import { ConfirmDeleteModal } from './ConfirmDeleteModal';
+import { FilePreviewModal } from './FilePreviewModal';
+import { FileThumbnail } from './FileThumbnail';
+
+interface MediaGalleryViewProps {
+  deleteMode: DeleteMode;
+  onCleaned: () => void;
+}
+
+const SCOPE_OPTIONS: Array<{ id: MediaScope; label: string; tip: string }> = [
+  {
+    id: 'common-all',
+    label: '常用目录（含相册）',
+    tip: '扫描图片、影片、下载、桌面、文稿及系统照片图库原图（自动排除缓存副本）',
+  },
+  {
+    id: 'common-no-photos',
+    label: '常用目录（不含相册）',
+    tip: '扫描下载、桌面、文稿、图片、影片中的散落文件，跳过 Photos Library',
+  },
+  {
+    id: 'home',
+    label: '全用户目录 (~)',
+    tip: '递归扫描整个用户主目录（跳过系统 Library/AppData、node_modules 与隐藏目录）',
+  },
+  {
+    id: 'custom',
+    label: '自定义目录',
+    tip: '选择任意本地文件夹或外接硬盘平铺扫描其中全部图片与视频',
+  },
+];
+
+function formatYearMonthTitle(ym: string): string {
+  const [y, m] = ym.split('-');
+  if (!y || !m) return ym;
+  return `${y} 年 ${Number(m)} 月`;
+}
+
+export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
+  deleteMode,
+  onCleaned,
+}) => {
+  const [scope, setScope] = useState<MediaScope>('common-all');
+  const [customDir, setCustomDir] = useState('');
+  const [scanning, setScanning] = useState(false);
+  const [result, setResult] = useState<MediaScanResult | null>(null);
+
+  // Client-side instant filters & layout controls
+  const [mediaType, setMediaType] = useState<MediaTypeFilter>('all');
+  const [sortBy, setSortBy] = useState<MediaSortBy>('newest');
+  const [minSizeBytes, setMinSizeBytes] = useState(0);
+  const [keyword, setKeyword] = useState('');
+  const [groupByMonth, setGroupByMonth] = useState(true);
+  const [displayMode, setDisplayMode] = useState<'grid' | 'list'>('grid');
+  const [visibleLimit, setVisibleLimit] = useState(120);
+
+  // Selection (for batch cleanup) & active inspected item (bottom details bar)
+  const [checkedPaths, setCheckedPaths] = useState<Set<string>>(new Set());
+  const [inspectedItem, setInspectedItem] = useState<MediaItem | null>(null);
+  const [copiedPath, setCopiedPath] = useState<string | null>(null);
+
+  // Lightbox & Delete Modal
+  const [previewIndex, setPreviewIndex] = useState(-1);
+  const [pendingDeletePaths, setPendingDeletePaths] = useState<Array<{ path: string; size: number }>>(
+    []
+  );
+  const [deleting, setDeleting] = useState(false);
+
+  const runScan = useCallback(
+    async (nextScope: MediaScope, nextCustomDir?: string) => {
+      if (nextScope === 'custom' && !(nextCustomDir || customDir)) return;
+      setScanning(true);
+      try {
+        const res = await window.tidyApi.scanMedia({
+          scope: nextScope,
+          customDir: nextScope === 'custom' ? nextCustomDir || customDir : undefined,
+        });
+        setResult(res);
+        setCheckedPaths(new Set());
+        setInspectedItem(null);
+        setVisibleLimit(120);
+      } finally {
+        setScanning(false);
+      }
+    },
+    [customDir]
+  );
+
+  // Auto-scan on first mount with default scope
+  useEffect(() => {
+    void runScan('common-all');
+  }, []);
+
+  const handleSelectScope = async (nextScope: MediaScope) => {
+    if (nextScope === 'custom') {
+      const picked = await window.tidyApi.selectFolder(customDir || undefined);
+      if (!picked) return;
+      setCustomDir(picked);
+      setScope('custom');
+      await runScan('custom', picked);
+      return;
+    }
+    setScope(nextScope);
+    await runScan(nextScope);
+  };
+
+  const filteredItems = useMemo(() => {
+    if (!result) return [];
+    const q = keyword.trim().toLowerCase();
+    const list = result.items.filter((item) => {
+      if (mediaType !== 'all' && item.mediaType !== mediaType) return false;
+      if (minSizeBytes > 0 && item.size < minSizeBytes) return false;
+      if (q) {
+        const hay = `${item.name} ${item.parentDir} ${item.extension}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const sorted = [...list];
+    if (sortBy === 'newest') sorted.sort((a, b) => b.modifiedAt - a.modifiedAt);
+    else if (sortBy === 'oldest') sorted.sort((a, b) => a.modifiedAt - b.modifiedAt);
+    else if (sortBy === 'largest') sorted.sort((a, b) => b.size - a.size);
+    else if (sortBy === 'name') sorted.sort((a, b) => a.name.localeCompare(b.name));
+    else if (sortBy === 'ext')
+      sorted.sort((a, b) => a.extension.localeCompare(b.extension) || b.size - a.size);
+
+    return sorted;
+  }, [result, mediaType, minSizeBytes, keyword, sortBy]);
+
+  const visibleItems = useMemo(
+    () => filteredItems.slice(0, visibleLimit),
+    [filteredItems, visibleLimit]
+  );
+
+  const groupedByMonth = useMemo(() => {
+    if (!groupByMonth) return null;
+    const map = new Map<string, MediaItem[]>();
+    for (const item of visibleItems) {
+      const list = map.get(item.yearMonth) || [];
+      list.push(item);
+      map.set(item.yearMonth, list);
+    }
+    return Array.from(map.entries());
+  }, [visibleItems, groupByMonth]);
+
+  const previewPaths = useMemo(() => filteredItems.map((i) => i.path), [filteredItems]);
+
+  const openLightbox = (item: MediaItem) => {
+    setInspectedItem(item);
+    const idx = previewPaths.indexOf(item.path);
+    if (idx >= 0) setPreviewIndex(idx);
+  };
+
+  const toggleCheck = (filePath: string) => {
+    setCheckedPaths((prev) => {
+      const next = new Set(prev);
+      if (next.has(filePath)) next.delete(filePath);
+      else next.add(filePath);
+      return next;
+    });
+  };
+
+  const checkedSummary = useMemo(() => {
+    if (checkedPaths.size === 0 || !result) return { items: [] as Array<{ path: string; size: number }>, bytes: 0 };
+    const items: Array<{ path: string; size: number }> = [];
+    let bytes = 0;
+    for (const item of result.items) {
+      if (checkedPaths.has(item.path)) {
+        items.push({ path: item.path, size: item.size });
+        bytes += item.size;
+      }
+    }
+    return { items, bytes };
+  }, [checkedPaths, result]);
+
+  const handleCopyPath = async (targetPath: string) => {
+    try {
+      await navigator.clipboard.writeText(targetPath);
+      setCopiedPath(targetPath);
+      setTimeout(() => setCopiedPath((prev) => (prev === targetPath ? null : prev)), 1800);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (pendingDeletePaths.length === 0) return;
+    setDeleting(true);
+    try {
+      await window.tidyApi.executeCleanup(
+        pendingDeletePaths.map((p) => p.path),
+        deleteMode
+      );
+      const removedSet = new Set(pendingDeletePaths.map((p) => p.path));
+      setResult((prev) => {
+        if (!prev) return prev;
+        const remaining = prev.items.filter((i) => !removedSet.has(i.path));
+        let imgC = 0,
+          imgB = 0,
+          vidC = 0,
+          vidB = 0;
+        for (const it of remaining) {
+          if (it.mediaType === 'image') {
+            imgC += 1;
+            imgB += it.size;
+          } else {
+            vidC += 1;
+            vidB += it.size;
+          }
+        }
+        return {
+          ...prev,
+          items: remaining,
+          imageCount: imgC,
+          imageBytes: imgB,
+          videoCount: vidC,
+          videoBytes: vidB,
+        };
+      });
+      setCheckedPaths((prev) => {
+        const next = new Set(prev);
+        for (const p of removedSet) next.delete(p);
+        return next;
+      });
+      if (inspectedItem && removedSet.has(inspectedItem.path)) {
+        setInspectedItem(null);
+      }
+      setPendingDeletePaths([]);
+      onCleaned();
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const renderGridItems = (items: MediaItem[]) => (
+    <div className="media-grid">
+      {items.map((item) => {
+        const isChecked = checkedPaths.has(item.path);
+        const isInspected = inspectedItem?.path === item.path;
+        return (
+          <div
+            key={item.path}
+            className={`media-card ${isChecked || isInspected ? 'selected' : ''}`}
+            onClick={() => setInspectedItem(item)}
+            onDoubleClick={() => openLightbox(item)}
+          >
+            <FileThumbnail
+              path={item.path}
+              name={item.name}
+              isDirectory={false}
+              category={item.mediaType === 'image' ? 'images' : 'videos'}
+              extension={item.extension}
+              variant="grid"
+            />
+            <span className="media-card-size">{formatBytes(item.size)}</span>
+
+            {/* Top-left multi-select checkbox + preview button */}
+            <div
+              className={`media-card-check ${isChecked ? 'checked' : ''}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleCheck(item.path);
+              }}
+              title={isChecked ? '取消勾选' : '勾选以便批量清理'}
+            >
+              {isChecked ? <Check size={13} strokeWidth={3} /> : null}
+            </div>
+
+            <div
+              className="media-card-actions"
+              style={{ left: 38 }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                className="media-card-action-btn"
+                title="全屏预览"
+                onClick={() => openLightbox(item)}
+              >
+                <Eye size={13} />
+              </button>
+              <button
+                className="media-card-action-btn"
+                title="在访达/资源管理器中查看位置"
+                onClick={() => void window.tidyApi.showItemInFolder(item.path)}
+              >
+                <FolderOpen size={13} />
+              </button>
+              <button
+                className="media-card-action-btn danger"
+                title={deleteMode === 'permanent' ? '彻底删除' : '移入废纸篓'}
+                onClick={() => setPendingDeletePaths([{ path: item.path, size: item.size }])}
+              >
+                <Trash2 size={13} />
+              </button>
+            </div>
+
+            <div className="media-card-body">
+              <div className="media-card-name" title={item.path}>
+                {item.name}
+              </div>
+              <div className="media-card-meta">
+                <span className="truncate">{item.sourceLabel}</span>
+                <span>{formatDateTime(item.modifiedAt).slice(0, 10)}</span>
+              </div>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  const renderListItems = (items: MediaItem[]) => (
+    <table className="list-table">
+      <thead>
+        <tr>
+          <th style={{ width: 34 }} />
+          <th>图片 / 视频名称与真实路径</th>
+          <th style={{ width: 110 }}>来源区域</th>
+          <th style={{ width: 95, textAlign: 'right' }}>体积</th>
+          <th style={{ width: 140 }}>修改时间</th>
+          <th style={{ width: 118, textAlign: 'right' }}>操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        {items.map((item) => {
+          const isChecked = checkedPaths.has(item.path);
+          const isInspected = inspectedItem?.path === item.path;
+          return (
+            <tr
+              key={item.path}
+              style={{
+                background: isInspected ? 'var(--bg-active)' : undefined,
+              }}
+              onClick={() => setInspectedItem(item)}
+              onDoubleClick={() => openLightbox(item)}
+            >
+              <td onClick={(e) => e.stopPropagation()}>
+                <input
+                  type="checkbox"
+                  checked={isChecked}
+                  onChange={() => toggleCheck(item.path)}
+                />
+              </td>
+              <td style={{ maxWidth: 420, cursor: 'pointer' }}>
+                <div className="row" style={{ gap: 10 }}>
+                  <FileThumbnail
+                    path={item.path}
+                    name={item.name}
+                    isDirectory={false}
+                    category={item.mediaType === 'image' ? 'images' : 'videos'}
+                    extension={item.extension}
+                    variant="list"
+                  />
+                  <div style={{ minWidth: 0 }}>
+                    <div className="truncate" style={{ fontWeight: 600 }}>
+                      {item.name}
+                    </div>
+                    <div className="mono muted truncate">{item.parentDir}</div>
+                  </div>
+                </div>
+              </td>
+              <td>
+                <span className="badge badge-neutral">{item.sourceLabel}</span>
+              </td>
+              <td style={{ textAlign: 'right', fontWeight: 650 }}>
+                {formatBytes(item.size)}
+              </td>
+              <td className="muted" style={{ fontSize: 12 }}>
+                {formatDateTime(item.modifiedAt)}
+              </td>
+              <td style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
+                <div className="row" style={{ justifyContent: 'flex-end', gap: 2 }}>
+                  <button
+                    className="btn btn-ghost btn-icon"
+                    title="全屏预览"
+                    onClick={() => openLightbox(item)}
+                  >
+                    <Eye size={14} color="var(--accent)" />
+                  </button>
+                  <button
+                    className="btn btn-ghost btn-icon"
+                    title="查看文件所在位置"
+                    onClick={() => void window.tidyApi.showItemInFolder(item.path)}
+                  >
+                    <FolderOpen size={14} />
+                  </button>
+                  <button
+                    className="btn btn-ghost btn-icon"
+                    title={deleteMode === 'permanent' ? '彻底删除' : '移入废纸篓'}
+                    onClick={() => setPendingDeletePaths([{ path: item.path, size: item.size }])}
+                  >
+                    <Trash2 size={14} color="var(--danger)" />
+                  </button>
+                </div>
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+
+  return (
+    <div className="stack-md" style={{ paddingBottom: inspectedItem ? 84 : 16 }}>
+      {/* Scope & Toolbar Card */}
+      <div className="card stack-sm">
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <div className="row-wrap" style={{ gap: 6 }}>
+            <span className="muted" style={{ fontSize: 12 }}>
+              检索范围：
+            </span>
+            {SCOPE_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                className={`btn btn-sm ${scope === opt.id ? 'btn-primary' : ''}`}
+                title={opt.tip}
+                disabled={scanning}
+                onClick={() => void handleSelectScope(opt.id)}
+              >
+                {opt.id === 'custom' && <FolderSearch size={13} />}
+                {opt.label}
+              </button>
+            ))}
+            {scope === 'custom' && customDir && (
+              <span className="mono muted truncate" style={{ maxWidth: 220, fontSize: 11.5 }}>
+                {customDir}
+              </span>
+            )}
+          </div>
+
+          <button
+            className="btn btn-sm"
+            disabled={scanning}
+            onClick={() => void runScan(scope)}
+          >
+            <RefreshCw size={13} className={scanning ? 'spin' : ''} />
+            {scanning ? '扫描中...' : '重新扫描'}
+          </button>
+        </div>
+
+        {/* Media Type, Sort, Search & View Controls */}
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <div className="row-wrap" style={{ gap: 8 }}>
+            <div className="pill-tabs">
+              <button
+                className={`pill-tab ${mediaType === 'all' ? 'active' : ''}`}
+                onClick={() => setMediaType('all')}
+              >
+                全部 ({result ? result.imageCount + result.videoCount : 0})
+              </button>
+              <button
+                className={`pill-tab ${mediaType === 'image' ? 'active' : ''}`}
+                onClick={() => setMediaType('image')}
+              >
+                <span className="row" style={{ gap: 4 }}>
+                  <ImageIcon size={13} /> 图片 ({result?.imageCount || 0})
+                </span>
+              </button>
+              <button
+                className={`pill-tab ${mediaType === 'video' ? 'active' : ''}`}
+                onClick={() => setMediaType('video')}
+              >
+                <span className="row" style={{ gap: 4 }}>
+                  <Film size={13} /> 视频 ({result?.videoCount || 0})
+                </span>
+              </button>
+            </div>
+
+            <div style={{ position: 'relative', width: 200 }}>
+              <Search
+                size={14}
+                style={{
+                  position: 'absolute',
+                  left: 10,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  color: 'var(--text-muted)',
+                }}
+              />
+              <input
+                className="input"
+                style={{ height: 32, paddingLeft: 30, fontSize: 12.5 }}
+                value={keyword}
+                onChange={(e) => setKeyword(e.target.value)}
+                placeholder="筛选文件名或路径..."
+              />
+            </div>
+
+            <select
+              className="select"
+              style={{ width: 138, height: 32, padding: '4px 8px' }}
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as MediaSortBy)}
+            >
+              <option value="newest">按时间：最新优先</option>
+              <option value="oldest">按时间：最早优先</option>
+              <option value="largest">按体积：从大到小</option>
+              <option value="name">按文件名 (A→Z)</option>
+              <option value="ext">按格式分组排序</option>
+            </select>
+
+            <select
+              className="select"
+              style={{ width: 118, height: 32, padding: '4px 8px' }}
+              value={minSizeBytes}
+              onChange={(e) => setMinSizeBytes(Number(e.target.value))}
+            >
+              <option value={0}>体积不限</option>
+              <option value={5 * 1024 * 1024}>大于 5 MB</option>
+              <option value={20 * 1024 * 1024}>大于 20 MB</option>
+              <option value={100 * 1024 * 1024}>大于 100 MB</option>
+            </select>
+          </div>
+
+          <div className="row" style={{ gap: 8 }}>
+            <div className="pill-tabs">
+              <button
+                className={`pill-tab ${groupByMonth ? 'active' : ''}`}
+                title="按年月时间轴分组"
+                onClick={() => setGroupByMonth(true)}
+              >
+                <span className="row" style={{ gap: 4 }}>
+                  <Calendar size={13} /> 时间轴
+                </span>
+              </button>
+              <button
+                className={`pill-tab ${!groupByMonth ? 'active' : ''}`}
+                title="不分组纯平铺"
+                onClick={() => setGroupByMonth(false)}
+              >
+                <span className="row" style={{ gap: 4 }}>
+                  <Layers size={13} /> 纯平铺
+                </span>
+              </button>
+            </div>
+
+            <div className="pill-tabs">
+              <button
+                className={`pill-tab ${displayMode === 'grid' ? 'active' : ''}`}
+                onClick={() => setDisplayMode('grid')}
+              >
+                <span className="row" style={{ gap: 4 }}>
+                  <LayoutGrid size={13} /> 网格
+                </span>
+              </button>
+              <button
+                className={`pill-tab ${displayMode === 'list' ? 'active' : ''}`}
+                onClick={() => setDisplayMode('list')}
+              >
+                <span className="row" style={{ gap: 4 }}>
+                  <LayoutList size={13} /> 列表
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Stats & Batch Selection Bar */}
+        {result && (
+          <div
+            className="row-between"
+            style={{
+              paddingTop: 8,
+              borderTop: '1px solid var(--border)',
+              flexWrap: 'wrap',
+              gap: 8,
+              fontSize: 12.5,
+            }}
+          >
+            <div className="row-wrap" style={{ gap: 14 }}>
+              <span>
+                图片 <strong>{result.imageCount}</strong> 张 ({formatBytes(result.imageBytes)})
+              </span>
+              <span>
+                视频 <strong>{result.videoCount}</strong> 个 ({formatBytes(result.videoBytes)})
+              </span>
+              <span className="muted">
+                当前展示 {visibleItems.length} / {filteredItems.length} 项 · 扫描耗时{' '}
+                {formatDurationMs(result.durationMs)}
+              </span>
+            </div>
+
+            <div className="row" style={{ gap: 8 }}>
+              {visibleItems.length > 0 && (
+                <button
+                  className="btn btn-sm"
+                  onClick={() => {
+                    if (checkedPaths.size > 0) {
+                      setCheckedPaths(new Set());
+                    } else {
+                      setCheckedPaths(new Set(visibleItems.map((i) => i.path)));
+                    }
+                  }}
+                >
+                  {checkedPaths.size > 0 ? <Square size={13} /> : <CheckSquare size={13} />}
+                  {checkedPaths.size > 0
+                    ? `取消勾选 (${checkedPaths.size})`
+                    : `勾选当前页 (${visibleItems.length})`}
+                </button>
+              )}
+
+              {checkedSummary.items.length > 0 && (
+                <button
+                  className={`btn btn-sm ${
+                    deleteMode === 'permanent' ? 'btn-danger' : 'btn-primary'
+                  }`}
+                  onClick={() => setPendingDeletePaths(checkedSummary.items)}
+                >
+                  <Trash2 size={13} />
+                  批量清理所选 ({checkedSummary.items.length} 项 ·{' '}
+                  {formatBytes(checkedSummary.bytes)})
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Loading */}
+      {scanning && !result && (
+        <div className="card empty-state">
+          <RefreshCw size={28} className="spin" color="var(--accent)" />
+          <div>正在跨目录汇总你的全部图片与视频...</div>
+        </div>
+      )}
+
+      {/* Empty */}
+      {!scanning && result && filteredItems.length === 0 && (
+        <div className="card empty-state">
+          <ImageIcon size={34} color="var(--text-muted)" />
+          <div style={{ fontWeight: 650 }}>当前筛选条件下没有找到图片或视频</div>
+          <div className="muted" style={{ fontSize: 12.5 }}>
+            可以切换上方的检索范围（如「全用户目录」或「自定义目录」），或清空关键词与体积过滤
+          </div>
+        </div>
+      )}
+
+      {/* Grouped by Year-Month Timeline OR Flat Gallery */}
+      {result && filteredItems.length > 0 && (
+        <>
+          {groupByMonth && groupedByMonth ? (
+            <div className="stack-md">
+              {groupedByMonth.map(([ym, items]) => {
+                const groupBytes = items.reduce((s, i) => s + i.size, 0);
+                return (
+                  <div key={ym} className="card" style={{ padding: 0, overflow: 'hidden' }}>
+                    <div
+                      className="row-between"
+                      style={{
+                        padding: '10px 16px',
+                        background: 'var(--bg-subtle)',
+                        borderBottom: '1px solid var(--border)',
+                      }}
+                    >
+                      <div className="row" style={{ gap: 8 }}>
+                        <Calendar size={15} color="var(--accent)" />
+                        <strong>{formatYearMonthTitle(ym)}</strong>
+                        <span className="badge badge-neutral">{items.length} 项</span>
+                      </div>
+                      <span className="muted" style={{ fontSize: 12 }}>
+                        合计 {formatBytes(groupBytes)}
+                      </span>
+                    </div>
+                    {displayMode === 'grid' ? renderGridItems(items) : renderListItems(items)}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+              {displayMode === 'grid'
+                ? renderGridItems(visibleItems)
+                : renderListItems(visibleItems)}
+            </div>
+          )}
+
+          {filteredItems.length > visibleLimit && (
+            <div style={{ textAlign: 'center' }}>
+              <button
+                className="btn"
+                onClick={() => setVisibleLimit((prev) => prev + 160)}
+              >
+                加载更多（还有 {filteredItems.length - visibleLimit} 项）
+              </button>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Bottom Sticky Selected File Location & Inspector Bar */}
+      {inspectedItem && (
+        <div className="media-inspector-bar">
+          <div className="row" style={{ gap: 12, minWidth: 0, flex: 1 }}>
+            <FileThumbnail
+              path={inspectedItem.path}
+              name={inspectedItem.name}
+              isDirectory={false}
+              category={inspectedItem.mediaType === 'image' ? 'images' : 'videos'}
+              extension={inspectedItem.extension}
+              variant="list"
+            />
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div className="row" style={{ gap: 8 }}>
+                <strong className="truncate" style={{ fontSize: 13.5 }}>
+                  {inspectedItem.name}
+                </strong>
+                <span className="badge badge-info">
+                  {inspectedItem.extension.toUpperCase()}
+                </span>
+                <span className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+                  {formatBytes(inspectedItem.size)} · {formatDateTime(inspectedItem.modifiedAt)}
+                </span>
+              </div>
+              <div className="mono muted truncate" style={{ fontSize: 11.5 }} title={inspectedItem.path}>
+                所在位置：{inspectedItem.path}
+              </div>
+            </div>
+          </div>
+
+          <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+            <button
+              className="btn btn-sm btn-primary"
+              onClick={() => openLightbox(inspectedItem)}
+            >
+              <Eye size={13} />
+              放大预览
+            </button>
+            <button
+              className="btn btn-sm"
+              onClick={() => void window.tidyApi.showItemInFolder(inspectedItem.path)}
+            >
+              <FolderOpen size={13} />
+              查看文件位置
+            </button>
+            <button
+              className="btn btn-sm"
+              onClick={() => void handleCopyPath(inspectedItem.path)}
+            >
+              {copiedPath === inspectedItem.path ? (
+                <Check size={13} color="var(--success)" />
+              ) : (
+                <Copy size={13} />
+              )}
+              {copiedPath === inspectedItem.path ? '已复制' : '复制路径'}
+            </button>
+            <button
+              className="btn btn-sm"
+              onClick={() => void window.tidyApi.openPath(inspectedItem.path)}
+            >
+              <ExternalLink size={13} />
+              打开
+            </button>
+            <button
+              className="btn btn-sm btn-danger"
+              onClick={() =>
+                setPendingDeletePaths([{ path: inspectedItem.path, size: inspectedItem.size }])
+              }
+            >
+              <Trash2 size={13} />
+              清理
+            </button>
+            <button
+              className="btn btn-ghost btn-icon"
+              onClick={() => setInspectedItem(null)}
+            >
+              <X size={15} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Universal Lightbox */}
+      <FilePreviewModal
+        paths={previewPaths}
+        currentIndex={previewIndex}
+        deleteMode={deleteMode}
+        onChangeIndex={(nextIdx) => {
+          setPreviewIndex(nextIdx);
+          if (filteredItems[nextIdx]) {
+            setInspectedItem(filteredItems[nextIdx]);
+          }
+        }}
+        onClose={() => setPreviewIndex(-1)}
+        onRequestDelete={(filePath, size) =>
+          setPendingDeletePaths([{ path: filePath, size }])
+        }
+      />
+
+      {/* Safe Delete Confirmation Modal */}
+      <ConfirmDeleteModal
+        open={pendingDeletePaths.length > 0}
+        mode={deleteMode}
+        itemCount={pendingDeletePaths.length}
+        totalBytes={pendingDeletePaths.reduce((s, p) => s + p.size, 0)}
+        samplePaths={pendingDeletePaths.map((p) => p.path)}
+        busy={deleting}
+        onCancel={() => setPendingDeletePaths([])}
+        onConfirm={handleConfirmDelete}
+      />
+    </div>
+  );
+};

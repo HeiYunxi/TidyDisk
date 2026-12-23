@@ -386,3 +386,41 @@ export interface TerminateProcessResult {
   terminatedCount: number;
   failed: Array<{ pid: number; error: string }>;
 }
+
+export type MediaScope = 'common-all' | 'common-no-photos' | 'home' | 'custom';
+
+export type MediaTypeFilter = 'all' | 'image' | 'video';
+
+export type MediaSortBy = 'newest' | 'oldest' | 'largest' | 'name' | 'ext';
+
+export interface MediaScanQuery {
+  scope: MediaScope;
+  customDir?: string;
+  mediaType?: MediaTypeFilter;
+  minSizeBytes?: number;
+  maxItems?: number;
+}
+
+export interface MediaItem {
+  name: string;
+  path: string;
+  parentDir: string;
+  sourceLabel: string;
+  mediaType: 'image' | 'video';
+  extension: string;
+  size: number;
+  modifiedAt: number;
+  yearMonth: string; // YYYY-MM
+}
+
+export interface MediaScanResult {
+  scope: MediaScope;
+  scannedRoots: string[];
+  items: MediaItem[];
+  imageCount: number;
+  imageBytes: number;
+  videoCount: number;
+  videoBytes: number;
+  truncated: boolean;
+  durationMs: number;
+}
