@@ -66,6 +66,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         <div className="row-between">
           <div>
+            <div style={{ fontWeight: 600 }}>开启桌面悬浮监控（桌宠）</div>
+            <div className="muted" style={{ fontSize: 12.5 }}>
+              在桌面悬浮一只可爱的实时监控小宠，根据内存/CPU/磁盘状态变换表情，支持自由拖动与一键清理
+            </div>
+          </div>
+          <button
+            className={`switch ${draft.showDesktopPet ? 'on' : ''}`}
+            onClick={() =>
+              setDraft({ ...draft, showDesktopPet: !draft.showDesktopPet })
+            }
+          />
+        </div>
+
+        <div className="row-between">
+          <div>
             <div style={{ fontWeight: 600 }}>关闭主窗口时最小化到系统托盘 / 顶部菜单栏</div>
             <div className="muted" style={{ fontSize: 12.5 }}>
               开启后，关闭窗口不会彻底退出，可随时在托盘查看内存与磁盘剩余空间

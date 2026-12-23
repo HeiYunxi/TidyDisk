@@ -40,7 +40,11 @@ export interface TidyApi {
   selectFolder: (defaultPath?: string) => Promise<string | null>;
   showItemInFolder: (targetPath: string) => Promise<void>;
   openPath: (targetPath: string) => Promise<string>;
+  openMainWindow: (tab?: string) => Promise<void>;
+  toggleDesktopPet: (visible?: boolean) => Promise<boolean>;
+  showPetContextMenu: () => Promise<void>;
   onNavigate: (callback: (tab: string) => void) => () => void;
+  onSettingsChanged: (callback: (settings: AppSettings) => void) => () => void;
 }
 
 const tidyApi: TidyApi = {
@@ -63,10 +67,18 @@ const tidyApi: TidyApi = {
   selectFolder: (defaultPath) => ipcRenderer.invoke('dialog:selectFolder', defaultPath),
   showItemInFolder: (targetPath) => ipcRenderer.invoke('shell:showInFolder', targetPath),
   openPath: (targetPath) => ipcRenderer.invoke('shell:openPath', targetPath),
+  openMainWindow: (tab) => ipcRenderer.invoke('pet:openMain', tab),
+  toggleDesktopPet: (visible) => ipcRenderer.invoke('pet:toggle', visible),
+  showPetContextMenu: () => ipcRenderer.invoke('pet:contextMenu'),
   onNavigate: (callback) => {
     const handler = (_event: Electron.IpcRendererEvent, tab: string) => callback(tab);
     ipcRenderer.on('app:navigate', handler);
     return () => ipcRenderer.removeListener('app:navigate', handler);
+  },
+  onSettingsChanged: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, next: AppSettings) => callback(next);
+    ipcRenderer.on('settings:updated', handler);
+    return () => ipcRenderer.removeListener('settings:updated', handler);
   },
 };
 

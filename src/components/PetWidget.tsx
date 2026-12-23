@@ -1,0 +1,299 @@
+import React, { useEffect, useState } from 'react';
+import { EyeOff, LayoutDashboard, Trash2 } from 'lucide-react';
+import type { SystemSnapshot } from '../types/electron';
+import { formatBytes } from '../utils/format';
+
+type PetMood = 'calm' | 'busy' | 'alert';
+
+function getMood(ramPct: number, cpuPct: number, diskPct: number): PetMood {
+  if (ramPct >= 82 || diskPct >= 90 || cpuPct >= 85) return 'alert';
+  if (ramPct >= 62 || cpuPct >= 45 || diskPct >= 75) return 'busy';
+  return 'calm';
+}
+
+const MOOD_COLORS: Record<PetMood, { ring: string; bodyFrom: string; bodyTo: string; glow: string }> = {
+  calm: {
+    ring: '#38bdf8',
+    bodyFrom: '#3b82f6',
+    bodyTo: '#6366f1',
+    glow: 'rgba(56, 189, 248, 0.35)',
+  },
+  busy: {
+    ring: '#f59e0b',
+    bodyFrom: '#f59e0b',
+    bodyTo: '#ea580c',
+    glow: 'rgba(245, 158, 11, 0.38)',
+  },
+  alert: {
+    ring: '#ef4444',
+    bodyFrom: '#ef4444',
+    bodyTo: '#e11d48',
+    glow: 'rgba(239, 68, 68, 0.45)',
+  },
+};
+
+export const PetWidget: React.FC = () => {
+  const [snapshot, setSnapshot] = useState<SystemSnapshot | null>(null);
+  const [hovered, setHovered] = useState(false);
+  const [poked, setPoked] = useState(false);
+  const [speech, setSpeech] = useState<string | null>(null);
+  const [dark, setDark] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    const poll = async () => {
+      try {
+        const snap = await window.tidyApi.getSystemSnapshot();
+        if (mounted) setSnapshot(snap);
+      } catch {
+        // Ignore transient errors
+      }
+    };
+
+    void poll();
+    const timer = setInterval(() => void poll(), 2000);
+
+    void window.tidyApi.getSettings().then((s) => {
+      if (mounted) setDark(s.theme === 'dark');
+    });
+    const unsub = window.tidyApi.onSettingsChanged((s) => {
+      setDark(s.theme === 'dark');
+    });
+
+    return () => {
+      mounted = false;
+      clearInterval(timer);
+      unsub();
+    };
+  }, []);
+
+  const ramPct = snapshot?.memory.usagePercent ?? 0;
+  const cpuPct = snapshot?.cpu.usagePercent ?? 0;
+  const primaryDisk = snapshot?.disks[0];
+  const diskPct = primaryDisk?.usagePercent ?? 0;
+  const diskFreeText = primaryDisk ? formatBytes(primaryDisk.free, 0) : '--';
+
+  const mood = getMood(ramPct, cpuPct, diskPct);
+  const palette = MOOD_COLORS[mood];
+
+  const radius = 38;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset = circumference - (Math.min(100, ramPct) / 100) * circumference;
+
+  const handlePoke = () => {
+    setPoked(true);
+    setTimeout(() => setPoked(false), 420);
+
+    const lines =
+      mood === 'alert'
+        ? ['内存有点挤，快点清理吧!', '有点烫啦，去看看缓存吧~']
+        : mood === 'busy'
+        ? [`CPU ${cpuPct.toFixed(0)}%，干活中!`, `主盘还剩 ${diskFreeText}`]
+        : [`状态超棒! 盘余 ${diskFreeText}`, '双击我可以打开主界面~', '今天也要保持磁盘整洁!'];
+
+    const next = lines[Math.floor(Math.random() * lines.length)];
+    setSpeech(next);
+    setTimeout(() => setSpeech(null), 2600);
+  };
+
+  return (
+    <div
+      className={`pet-root ${dark ? 'pet-dark' : ''}`}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        void window.tidyApi.showPetContextMenu();
+      }}
+    >
+      {/* Speech Bubble */}
+      <div className={`pet-bubble ${speech || mood === 'alert' ? 'visible' : ''}`}>
+        {speech || (mood === 'alert' ? '内存偏高，点我清理!' : '')}
+      </div>
+
+      {/* Draggable Pet Avatar */}
+      <div
+        className={`pet-stage ${poked ? 'pet-bounce' : ''} mood-${mood}`}
+        onClick={handlePoke}
+        onDoubleClick={() => void window.tidyApi.openMainWindow('dashboard')}
+        title="按住拖动位置 · 双击打开主界面 · 右键打开菜单"
+      >
+        <svg width="96" height="96" viewBox="0 0 96 96" style={{ overflow: 'visible' }}>
+          <defs>
+            <linearGradient id="petBodyGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor={palette.bodyFrom} />
+              <stop offset="100%" stopColor={palette.bodyTo} />
+            </linearGradient>
+            <filter id="petGlow" x="-30%" y="-30%" width="160%" height="160%">
+              <feDropShadow dx="0" dy="4" stdDeviation="5" floodColor={palette.glow} />
+            </filter>
+          </defs>
+
+          {/* Outer RAM Progress Halo */}
+          <circle
+            cx="48"
+            cy="50"
+            r={radius}
+            fill="none"
+            stroke={dark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.12)'}
+            strokeWidth="5"
+          />
+          <circle
+            cx="48"
+            cy="50"
+            r={radius}
+            fill="none"
+            stroke={palette.ring}
+            strokeWidth="5"
+            strokeLinecap="round"
+            strokeDasharray={circumference}
+            strokeDashoffset={dashOffset}
+            transform="rotate(-90 48 50)"
+            style={{ transition: 'stroke-dashoffset 0.5s ease, stroke 0.3s ease' }}
+          />
+
+          {/* Cute Cat Ears */}
+          <path
+            d="M27 32 L23 15 L39 24 Z"
+            fill="url(#petBodyGrad)"
+            stroke="rgba(255,255,255,0.45)"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M69 32 L73 15 L57 24 Z"
+            fill="url(#petBodyGrad)"
+            stroke="rgba(255,255,255,0.45)"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          />
+          {/* Inner Ear Blush */}
+          <path d="M27.5 28.5 L26 20 L34 25 Z" fill="#fbcfe8" opacity="0.7" />
+          <path d="M68.5 28.5 L70 20 L62 25 Z" fill="#fbcfe8" opacity="0.7" />
+
+          {/* Main Chubby Spirit Body */}
+          <circle
+            cx="48"
+            cy="50"
+            r="30"
+            fill="url(#petBodyGrad)"
+            filter="url(#petGlow)"
+            stroke="rgba(255,255,255,0.4)"
+            strokeWidth="1.8"
+          />
+
+          {/* Top Highlight */}
+          <ellipse cx="38" cy="34" rx="10" ry="5" fill="#ffffff" opacity="0.22" />
+
+          {/* Cheek Blush */}
+          <ellipse cx="31" cy="54" rx="4.5" ry="2.6" fill="#f9a8d4" opacity="0.65" />
+          <ellipse cx="65" cy="54" rx="4.5" ry="2.6" fill="#f9a8d4" opacity="0.65" />
+
+          {/* Eyes & Mouth by Mood */}
+          {mood === 'calm' && (
+            <g className="pet-eyes">
+              <circle cx="37" cy="48" r="3.6" fill="#ffffff" />
+              <circle cx="59" cy="48" r="3.6" fill="#ffffff" />
+              <circle cx="38" cy="47.2" r="1.4" fill="#0f172a" />
+              <circle cx="60" cy="47.2" r="1.4" fill="#0f172a" />
+              <path
+                d="M43 56 Q48 61 53 56"
+                fill="none"
+                stroke="#ffffff"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+              />
+            </g>
+          )}
+
+          {mood === 'busy' && (
+            <g>
+              <path
+                d="M33 47 Q37 44 41 47"
+                fill="none"
+                stroke="#ffffff"
+                strokeWidth="2.6"
+                strokeLinecap="round"
+              />
+              <path
+                d="M55 47 Q59 44 63 47"
+                fill="none"
+                stroke="#ffffff"
+                strokeWidth="2.6"
+                strokeLinecap="round"
+              />
+              <circle cx="48" cy="57" r="2.6" fill="#ffffff" />
+            </g>
+          )}
+
+          {mood === 'alert' && (
+            <g>
+              <path
+                d="M34 45 L40 50 M40 45 L34 50"
+                stroke="#ffffff"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+              />
+              <path
+                d="M56 45 L62 50 M62 45 L56 50"
+                stroke="#ffffff"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+              />
+              <ellipse cx="48" cy="58" rx="4.5" ry="3" fill="#ffffff" />
+              {/* Animated Sweat Drop */}
+              <path
+                className="pet-sweat"
+                d="M68 35 C68 35 72 40 72 42.5 A4 4 0 0 1 64 42.5 C64 40 68 35 68 35 Z"
+                fill="#bae6fd"
+              />
+            </g>
+          )}
+        </svg>
+      </div>
+
+      {/* Live Telemetry Capsule / Hover Action Bar */}
+      <div className="pet-pill">
+        {!hovered ? (
+          <div className="pet-stats">
+            <div className="pet-stat-row">
+              <span className="pet-dot" style={{ background: palette.ring }} />
+              <span>RAM</span>
+              <strong>{Math.round(ramPct)}%</strong>
+              <span className="pet-sep">·</span>
+              <span>CPU</span>
+              <strong>{Math.round(cpuPct)}%</strong>
+            </div>
+            <div className="pet-disk-sub">主盘可用 {diskFreeText}</div>
+          </div>
+        ) : (
+          <div className="pet-actions no-drag">
+            <button
+              className="pet-btn"
+              title="打开主界面"
+              onClick={() => void window.tidyApi.openMainWindow('dashboard')}
+            >
+              <LayoutDashboard size={13} />
+              <span>面板</span>
+            </button>
+            <button
+              className="pet-btn"
+              title="扫描清理"
+              onClick={() => void window.tidyApi.openMainWindow('cleaner')}
+            >
+              <Trash2 size={13} />
+              <span>清理</span>
+            </button>
+            <button
+              className="pet-btn pet-btn-muted"
+              title="暂时隐藏桌宠"
+              onClick={() => void window.tidyApi.toggleDesktopPet(false)}
+            >
+              <EyeOff size={13} />
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

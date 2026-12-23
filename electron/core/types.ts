@@ -259,6 +259,8 @@ export interface OrganizeUndoResult {
 export interface AppSettings {
   minimizeToTray: boolean;
   showTrayStats: boolean;
+  showDesktopPet: boolean;
+  petPosition?: { x: number; y: number };
   deleteMode: DeleteMode;
   theme: 'light' | 'dark' | 'system';
   aiConfig: AIProviderConfig;

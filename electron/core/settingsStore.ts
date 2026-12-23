@@ -5,6 +5,7 @@ import { AppSettings } from './types';
 export const DEFAULT_SETTINGS: AppSettings = {
   minimizeToTray: true,
   showTrayStats: true,
+  showDesktopPet: true,
   deleteMode: 'trash',
   theme: 'light',
   aiConfig: {

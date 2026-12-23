@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Moon, ShieldAlert, ShieldCheck, Sun } from 'lucide-react';
+import { Cat, Moon, ShieldAlert, ShieldCheck, Sun } from 'lucide-react';
 import type {
   AppSettings,
   DeleteMode,
@@ -26,6 +26,7 @@ const TAB_TITLES: Record<NavTab, string> = {
 const FALLBACK_SETTINGS: AppSettings = {
   minimizeToTray: true,
   showTrayStats: true,
+  showDesktopPet: true,
   deleteMode: 'trash',
   theme: 'light',
   aiConfig: {
@@ -74,9 +75,14 @@ export function App() {
       }
     });
 
+    const unsubSettings = window.tidyApi.onSettingsChanged((next) => {
+      setSettings(next);
+    });
+
     return () => {
       clearInterval(timer);
       unsubscribe();
+      unsubSettings();
     };
   }, [fetchSnapshot]);
 
@@ -121,6 +127,15 @@ export function App() {
           <div className="topbar-title">{TAB_TITLES[activeTab]}</div>
 
           <div className="topbar-actions no-drag">
+            <button
+              className={`btn btn-sm ${settings.showDesktopPet ? 'btn-primary' : ''}`}
+              title="开启/隐藏桌面悬浮监控桌宠"
+              onClick={() => void window.tidyApi.toggleDesktopPet()}
+            >
+              <Cat size={14} />
+              <span>{settings.showDesktopPet ? '桌宠监控中' : '开启桌宠'}</span>
+            </button>
+
             <span
               className={`badge ${
                 settings.deleteMode === 'permanent' ? 'badge-caution' : 'badge-safe'

@@ -1,4 +1,14 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell, Tray } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  nativeImage,
+  screen,
+  shell,
+  Tray,
+} from 'electron';
 import path from 'path';
 import zlib from 'zlib';
 import { getQuickDirectories } from './core/platform';
@@ -16,13 +26,18 @@ import { DEFAULT_SETTINGS, SettingsStore } from './core/settingsStore';
 import { AppSettings, DeleteMode, OrganizePlan, OrganizeRuleConfig } from './core/types';
 
 let mainWindow: BrowserWindow | null = null;
+let petWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let trayTimer: NodeJS.Timeout | null = null;
+let petMoveTimer: NodeJS.Timeout | null = null;
 let isQuitting = false;
 let currentSettings: AppSettings = { ...DEFAULT_SETTINGS };
 
 let historyStore: OrganizeHistoryStore;
 let settingsStore: SettingsStore;
+
+const PET_WIDTH = 176;
+const PET_HEIGHT = 204;
 
 function formatBytesCompact(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 B';
@@ -32,8 +47,7 @@ function formatBytesCompact(bytes: number): string {
 }
 
 /**
- * Generates a crisp 18x18 RGBA PNG icon programmatically (no external binary assets needed).
- * Draws a minimal rounded disk/spark glyph that adapts nicely to macOS template mode and Windows tray.
+ * Generates a crisp 18x18 RGBA PNG tray icon programmatically.
  */
 function createTrayNativeImage(): Electron.NativeImage {
   const size = 18;
@@ -45,21 +59,18 @@ function createTrayNativeImage(): Electron.NativeImage {
   const innerR = 4.2;
   const dotR = 1.7;
 
-  // Use dark ink on macOS template image (macOS auto-inverts for light/dark menu bar),
-  // and vibrant sky-blue on Windows for crisp visibility on both light & dark taskbars.
   const isMac = process.platform === 'darwin';
   const color = isMac ? [24, 24, 27] : [37, 99, 235];
 
   for (let y = 0; y < size; y++) {
     const rowStart = y * (size * 4 + 1);
-    raw[rowStart] = 0; // PNG filter type 0
+    raw[rowStart] = 0;
     for (let x = 0; x < size; x++) {
       const dx = x - cx;
       const dy = y - cy;
       const dist = Math.sqrt(dx * dx + dy * dy);
       const onRing = dist <= outerR && dist >= innerR;
       const onDot = dist <= dotR;
-      // Cut a small clean notch at top-right to resemble a disk gauge arc
       const inNotch = dx > 1.5 && dy < -1.5 && dist > innerR;
       const visible = (onRing && !inNotch) || onDot;
 
@@ -107,8 +118,8 @@ function createTrayNativeImage(): Electron.NativeImage {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(size, 0);
   ihdr.writeUInt32BE(size, 4);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 6; // RGBA
+  ihdr[8] = 8;
+  ihdr[9] = 6;
   ihdr[10] = 0;
   ihdr[11] = 0;
   ihdr[12] = 0;
@@ -127,6 +138,15 @@ function createTrayNativeImage(): Electron.NativeImage {
   return img;
 }
 
+function broadcastSettings(): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('settings:updated', currentSettings);
+  }
+  if (petWindow && !petWindow.isDestroyed()) {
+    petWindow.webContents.send('settings:updated', currentSettings);
+  }
+}
+
 function showAndFocusWindow(navigateTab?: string): void {
   if (!mainWindow || mainWindow.isDestroyed()) {
     createWindow();
@@ -138,6 +158,119 @@ function showAndFocusWindow(navigateTab?: string): void {
   if (navigateTab) {
     mainWindow.webContents.send('app:navigate', navigateTab);
   }
+}
+
+function getValidPetPosition(): { x: number; y: number } {
+  const display = screen.getPrimaryDisplay();
+  const area = display.workArea;
+  const saved = currentSettings.petPosition;
+
+  if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
+    // Check if saved position is visible on any connected display
+    const displays = screen.getAllDisplays();
+    const visible = displays.some((d) => {
+      const b = d.workArea;
+      return (
+        saved.x >= b.x - 40 &&
+        saved.x <= b.x + b.width - 60 &&
+        saved.y >= b.y - 20 &&
+        saved.y <= b.y + b.height - 60
+      );
+    });
+    if (visible) return saved;
+  }
+
+  // Default to bottom-right corner with clean margin
+  return {
+    x: area.x + area.width - PET_WIDTH - 28,
+    y: area.y + area.height - PET_HEIGHT - 28,
+  };
+}
+
+function createPetWindow(): void {
+  if (petWindow && !petWindow.isDestroyed()) {
+    petWindow.showInactive();
+    return;
+  }
+
+  const pos = getValidPetPosition();
+
+  petWindow = new BrowserWindow({
+    width: PET_WIDTH,
+    height: PET_HEIGHT,
+    x: pos.x,
+    y: pos.y,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    hasShadow: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+
+  if (process.platform === 'darwin') {
+    petWindow.setAlwaysOnTop(true, 'floating');
+    petWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  } else {
+    petWindow.setAlwaysOnTop(true, 'screen-saver');
+  }
+
+  petWindow.once('ready-to-show', () => {
+    if (currentSettings.showDesktopPet) {
+      petWindow?.showInactive();
+    }
+  });
+
+  petWindow.on('move', () => {
+    if (!petWindow || petWindow.isDestroyed()) return;
+    if (petMoveTimer) clearTimeout(petMoveTimer);
+    petMoveTimer = setTimeout(() => {
+      if (!petWindow || petWindow.isDestroyed()) return;
+      const [x, y] = petWindow.getPosition();
+      currentSettings = { ...currentSettings, petPosition: { x, y } };
+      void settingsStore.save(currentSettings);
+    }, 350);
+  });
+
+  petWindow.on('closed', () => {
+    petWindow = null;
+  });
+
+  const devServerUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devServerUrl) {
+    void petWindow.loadURL(`${devServerUrl}#pet`);
+  } else {
+    void petWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), {
+      hash: 'pet',
+    });
+  }
+}
+
+async function setDesktopPetVisible(visible: boolean): Promise<boolean> {
+  currentSettings = await settingsStore.save({
+    ...currentSettings,
+    showDesktopPet: visible,
+  });
+
+  if (visible) {
+    createPetWindow();
+  } else if (petWindow && !petWindow.isDestroyed()) {
+    petWindow.hide();
+  }
+
+  broadcastSettings();
+  void refreshTrayStats();
+  return visible;
 }
 
 async function refreshTrayStats(): Promise<void> {
@@ -173,6 +306,14 @@ async function refreshTrayStats(): Promise<void> {
       { label: '智能整理文件', click: () => showAndFocusWindow('organizer') },
       { type: 'separator' },
       {
+        label: '显示桌面悬浮监控（桌宠）',
+        type: 'checkbox',
+        checked: currentSettings.showDesktopPet,
+        click: (menuItem) => {
+          void setDesktopPetVisible(menuItem.checked);
+        },
+      },
+      {
         label: '关闭窗口时最小化到托盘',
         type: 'checkbox',
         checked: currentSettings.minimizeToTray,
@@ -181,6 +322,7 @@ async function refreshTrayStats(): Promise<void> {
             ...currentSettings,
             minimizeToTray: menuItem.checked,
           });
+          broadcastSettings();
         },
       },
       { type: 'separator' },
@@ -291,9 +433,55 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('settings:get', () => settingsStore.load());
   ipcMain.handle('settings:save', async (_e, next: AppSettings) => {
-    currentSettings = await settingsStore.save(next);
+    const prevPet = currentSettings.showDesktopPet;
+    currentSettings = await settingsStore.save({
+      ...next,
+      petPosition: next.petPosition ?? currentSettings.petPosition,
+    });
+
+    if (prevPet !== currentSettings.showDesktopPet) {
+      if (currentSettings.showDesktopPet) {
+        createPetWindow();
+      } else if (petWindow && !petWindow.isDestroyed()) {
+        petWindow.hide();
+      }
+    }
+
+    broadcastSettings();
     void refreshTrayStats();
     return currentSettings;
+  });
+
+  ipcMain.handle('pet:openMain', (_e, tab?: string) => {
+    showAndFocusWindow(tab || 'dashboard');
+  });
+
+  ipcMain.handle('pet:toggle', (_e, visible?: boolean) => {
+    const target = typeof visible === 'boolean' ? visible : !currentSettings.showDesktopPet;
+    return setDesktopPetVisible(target);
+  });
+
+  ipcMain.handle('pet:contextMenu', () => {
+    if (!petWindow || petWindow.isDestroyed()) return;
+    const menu = Menu.buildFromTemplate([
+      { label: '打开 TidyDisk 主界面', click: () => showAndFocusWindow('dashboard') },
+      { label: '去清理垃圾文件', click: () => showAndFocusWindow('cleaner') },
+      { label: '空间分析', click: () => showAndFocusWindow('analyzer') },
+      { label: '一键智能整理', click: () => showAndFocusWindow('organizer') },
+      { type: 'separator' },
+      {
+        label: '隐藏桌宠（可在菜单栏/主界面重新开启）',
+        click: () => void setDesktopPetVisible(false),
+      },
+      {
+        label: '退出 TidyDisk',
+        click: () => {
+          isQuitting = true;
+          app.quit();
+        },
+      },
+    ]);
+    menu.popup({ window: petWindow });
   });
 
   ipcMain.handle('dialog:selectFolder', async (_e, defaultPath?: string) => {
@@ -323,6 +511,10 @@ app.whenReady().then(async () => {
   createWindow();
   setupTray();
 
+  if (currentSettings.showDesktopPet) {
+    createPetWindow();
+  }
+
   app.on('activate', () => {
     showAndFocusWindow();
   });
@@ -333,6 +525,13 @@ app.on('before-quit', () => {
   if (trayTimer) {
     clearInterval(trayTimer);
     trayTimer = null;
+  }
+  if (petMoveTimer) {
+    clearTimeout(petMoveTimer);
+    petMoveTimer = null;
+  }
+  if (petWindow && !petWindow.isDestroyed()) {
+    petWindow.destroy();
   }
 });
 
