@@ -18,6 +18,7 @@ import zlib from 'zlib';
 import { getQuickDirectories } from './core/platform';
 import { getSystemSnapshot } from './core/systemMonitor';
 import { getRunningProcesses, terminateProcesses } from './core/processMonitor';
+import { resolveAppIconDataUrl } from './core/appIconService';
 import {
   getActiveConnections,
   getNetworkEnvironment,
@@ -690,87 +691,13 @@ function createWindow(): void {
   }
 }
 
-const APP_ICON_CACHE_MAX = 300;
-const appIconCache = new Map<string, string | null>();
+const MAX_PROCESS_ICON_TARGETS = 60;
 
-function findMacAppBundleFallback(appName: string): string | undefined {
-  if (process.platform !== 'darwin') return undefined;
-  const clean = appName.trim();
-  if (!clean || clean.includes('/') || clean.includes('\\') || clean.includes('..')) {
-    return undefined;
-  }
-  const candidates = [
-    `/Applications/${clean}.app`,
-    `/System/Applications/${clean}.app`,
-    `/System/Applications/Utilities/${clean}.app`,
-    `/System/Library/CoreServices/${clean}.app`,
-  ];
-  for (const candidate of candidates) {
-    try {
-      if (fs.existsSync(candidate)) return candidate;
-    } catch {
-      // Ignore permission errors
-    }
-  }
-  return undefined;
-}
-
-async function resolveAppIconDataUrl(
-  appPath?: string,
-  appName?: string
-): Promise<string | undefined> {
-  const isMac = process.platform === 'darwin';
-  const isWin = process.platform === 'win32';
-  if (!isMac && !isWin) return undefined;
-
-  const cacheKey = (appPath || `name:${(appName || '').trim().toLowerCase()}`).trim();
-  if (!cacheKey || cacheKey === 'name:') return undefined;
-
-  if (appIconCache.has(cacheKey)) {
-    return appIconCache.get(cacheKey) ?? undefined;
-  }
-
-  let targetPath = appPath;
-  if (targetPath) {
-    try {
-      if (!fs.existsSync(targetPath)) {
-        targetPath = undefined;
-      }
-    } catch {
-      targetPath = undefined;
-    }
-  }
-
-  if (!targetPath && isMac && appName) {
-    targetPath = findMacAppBundleFallback(appName);
-  }
-
-  const validTarget =
-    targetPath &&
-    ((isMac && targetPath.toLowerCase().endsWith('.app')) ||
-      (isWin && targetPath.toLowerCase().endsWith('.exe')));
-
-  if (!validTarget || !targetPath) {
-    if (appIconCache.size >= APP_ICON_CACHE_MAX) {
-      appIconCache.clear();
-    }
-    appIconCache.set(cacheKey, null);
-    return undefined;
-  }
-
+async function getWindowsFileIconDataUrl(exePath: string): Promise<string | undefined> {
   try {
-    const icon = await app.getFileIcon(targetPath, { size: 'normal' });
-    const dataUrl = icon && !icon.isEmpty() ? icon.toDataURL() : null;
-    if (appIconCache.size >= APP_ICON_CACHE_MAX) {
-      appIconCache.clear();
-    }
-    appIconCache.set(cacheKey, dataUrl);
-    return dataUrl ?? undefined;
+    const icon = await app.getFileIcon(exePath, { size: 'normal' });
+    return icon && !icon.isEmpty() ? icon.toDataURL() : undefined;
   } catch {
-    if (appIconCache.size >= APP_ICON_CACHE_MAX) {
-      appIconCache.clear();
-    }
-    appIconCache.set(cacheKey, null);
     return undefined;
   }
 }
@@ -779,12 +706,31 @@ async function getRunningProcessesWithIcons() {
   const snapshot = await getRunningProcesses();
   const iconByAppKey = new Map<string, string>();
 
+  const iconTargets = [...snapshot.apps]
+    .sort((a, b) => {
+      const aHasPath = a.appPath ? 1 : 0;
+      const bHasPath = b.appPath ? 1 : 0;
+      if (aHasPath !== bHasPath) return bHasPath - aHasPath;
+      const aScore = a.totalMemoryBytes + a.totalCpuPercent * 10 * 1024 * 1024;
+      const bScore = b.totalMemoryBytes + b.totalCpuPercent * 10 * 1024 * 1024;
+      return bScore - aScore;
+    })
+    .slice(0, MAX_PROCESS_ICON_TARGETS);
+
   await Promise.all(
-    snapshot.apps.map(async (group) => {
-      const iconDataUrl = await resolveAppIconDataUrl(group.appPath, group.appName);
-      if (iconDataUrl) {
-        group.iconDataUrl = iconDataUrl;
-        iconByAppKey.set(group.appName.toLowerCase(), iconDataUrl);
+    iconTargets.map(async (group) => {
+      try {
+        const iconDataUrl = await resolveAppIconDataUrl({
+          appPath: group.appPath,
+          appName: group.appName,
+          windowsGetFileIcon: getWindowsFileIconDataUrl,
+        });
+        if (iconDataUrl) {
+          group.iconDataUrl = iconDataUrl;
+          iconByAppKey.set(group.appName.toLowerCase(), iconDataUrl);
+        }
+      } catch {
+        // Isolate per-app icon resolution failures so snapshot always succeeds
       }
     })
   );

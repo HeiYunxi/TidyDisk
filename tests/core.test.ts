@@ -32,6 +32,13 @@ import {
   parsePsOutput,
   parseWindowsProcessJson,
 } from '../electron/core/processMonitor';
+import {
+  clearAppIconMemoryCache,
+  extractMacAppIconDataUrl,
+  findMacAppBundlePath,
+  resolveAppIconDataUrl,
+  resolveMacAppIcnsPath,
+} from '../electron/core/appIconService';
 import { scanDuplicatesAndEmptyFolders } from '../electron/core/duplicateService';
 import {
   applyOrganizePlan,
@@ -1156,5 +1163,106 @@ Approximate round trip times in milli-seconds:
     const closedResult = await probeTcpPort('127.0.0.1', port, 1500);
     expect(closedResult.reachable).toBe(false);
     expect(closedResult.latencyMs).toBeNull();
+  });
+});
+
+describe('app icon service', () => {
+  beforeEach(() => {
+    clearAppIconMemoryCache();
+  });
+
+  it('returns undefined cleanly for non-existent app bundles and unsafe names on all platforms', async () => {
+    const missingBundle = path.join(tempRoot, 'DoesNotExist.app');
+    expect(await resolveMacAppIcnsPath(missingBundle)).toBeUndefined();
+    expect(await extractMacAppIconDataUrl(missingBundle)).toBeUndefined();
+    expect(
+      await resolveAppIconDataUrl({ appPath: missingBundle, platform: 'darwin' })
+    ).toBeUndefined();
+
+    expect(findMacAppBundlePath('')).toBeUndefined();
+    expect(findMacAppBundlePath('../Safari')).toBeUndefined();
+    expect(findMacAppBundlePath('Applications/Safari')).toBeUndefined();
+    expect(findMacAppBundlePath('foo\\bar')).toBeUndefined();
+  });
+
+  it('prefers app/icon .icns files when scanning Contents/Resources fallback', async () => {
+    const fakeApp = path.join(tempRoot, 'Sample.app');
+    const resourcesDir = path.join(fakeApp, 'Contents', 'Resources');
+    await fs.promises.mkdir(resourcesDir, { recursive: true });
+    await fs.promises.writeFile(path.join(resourcesDir, 'document.icns'), Buffer.alloc(4096, 1));
+    await fs.promises.writeFile(path.join(resourcesDir, 'AppIcon.icns'), Buffer.alloc(1024, 2));
+
+    const resolved = await resolveMacAppIcnsPath(fakeApp);
+    expect(resolved).toBe(path.join(resourcesDir, 'AppIcon.icns'));
+  });
+
+  it('delegates and caches Windows .exe icon resolution cleanly', async () => {
+    const fakeExe = path.join(tempRoot, 'DemoApp.exe');
+    await fs.promises.writeFile(fakeExe, 'MZ');
+
+    let calls = 0;
+    const fakeDataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const windowsGetFileIcon = async () => {
+      calls += 1;
+      return fakeDataUrl;
+    };
+
+    const first = await resolveAppIconDataUrl({
+      appPath: fakeExe,
+      appName: 'DemoApp',
+      platform: 'win32',
+      windowsGetFileIcon,
+    });
+    const second = await resolveAppIconDataUrl({
+      appPath: fakeExe,
+      appName: 'DemoApp',
+      platform: 'win32',
+      windowsGetFileIcon,
+    });
+
+    expect(first).toBe(fakeDataUrl);
+    expect(second).toBe(fakeDataUrl);
+    expect(calls).toBe(1);
+  });
+
+  it('extracts a real PNG app icon from an installed macOS .app bundle', async () => {
+    if (process.platform !== 'darwin') {
+      return;
+    }
+
+    const candidates = [
+      '/System/Applications/Safari.app',
+      '/Applications/Safari.app',
+      '/System/Applications/Notes.app',
+      '/System/Applications/Calculator.app',
+      '/System/Library/CoreServices/Finder.app',
+    ];
+    const existingApp = candidates.find((p) => fs.existsSync(p));
+    expect(existingApp).toBeTruthy();
+
+    const icnsPath = await resolveMacAppIcnsPath(existingApp!);
+    expect(icnsPath).toBeTruthy();
+    expect(icnsPath!.toLowerCase().endsWith('.icns')).toBe(true);
+    expect(fs.existsSync(icnsPath!)).toBe(true);
+
+    const dataUrl = await extractMacAppIconDataUrl(existingApp!);
+    expect(dataUrl).toBeTruthy();
+    expect(dataUrl!.startsWith('data:image/png;base64,')).toBe(true);
+
+    const base64Payload = dataUrl!.slice('data:image/png;base64,'.length);
+    const pngBuffer = Buffer.from(base64Payload, 'base64');
+    expect(pngBuffer.length).toBeGreaterThan(500);
+    // PNG magic bytes: 0x89 0x50 0x4E 0x47 (\x89PNG)
+    expect(pngBuffer[0]).toBe(0x89);
+    expect(pngBuffer[1]).toBe(0x50);
+    expect(pngBuffer[2]).toBe(0x4e);
+    expect(pngBuffer[3]).toBe(0x47);
+
+    // Verify resolveAppIconDataUrl returns the same valid icon and caches it
+    const viaResolver = await resolveAppIconDataUrl({
+      appPath: existingApp!,
+      platform: 'darwin',
+    });
+    expect(viaResolver).toBe(dataUrl);
   });
 });
