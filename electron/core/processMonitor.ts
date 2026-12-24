@@ -326,7 +326,7 @@ export async function getRunningProcesses(): Promise<ProcessSnapshot> {
       const { stdout } = await execFileAsync(
         'powershell.exe',
         ['-NoProfile', '-NonInteractive', '-Command', psScript],
-        { timeout: 6000, maxBuffer: 8 * 1024 * 1024 }
+        { timeout: 12000, maxBuffer: 8 * 1024 * 1024 }
       );
       const now = Date.now();
       const rows = parseWindowsRawRows(stdout);
