@@ -31,15 +31,10 @@ interface DashboardViewProps {
 
 const RingGauge: React.FC<{
   percent: number;
-  gradFrom: string;
-  gradTo: string;
-  glowColor: string;
+  color: string;
   label: string;
   sub: string;
-}> = ({ percent, gradFrom, gradTo, glowColor, label, sub }) => {
-  const uid = useId().replace(/:/g, '');
-  const gradId = `ring-grad-${uid}`;
-  const glowId = `ring-glow-${uid}`;
+}> = ({ percent, color, label, sub }) => {
   const radius = 44;
   const circumference = 2 * Math.PI * radius;
   const clamped = Math.max(0, Math.min(100, percent));
@@ -48,15 +43,6 @@ const RingGauge: React.FC<{
   return (
     <div style={{ position: 'relative', width: 116, height: 116, flexShrink: 0 }}>
       <svg width="116" height="116" viewBox="0 0 116 116" aria-hidden="true">
-        <defs>
-          <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor={gradFrom} />
-            <stop offset="100%" stopColor={gradTo} />
-          </linearGradient>
-          <filter id={glowId} x="-25%" y="-25%" width="150%" height="150%">
-            <feDropShadow dx="0" dy="2" stdDeviation="3.5" floodColor={glowColor} />
-          </filter>
-        </defs>
         <circle
           cx="58"
           cy="58"
@@ -70,13 +56,12 @@ const RingGauge: React.FC<{
           cy="58"
           r={radius}
           fill="none"
-          stroke={`url(#${gradId})`}
+          stroke={color}
           strokeWidth="10"
           strokeLinecap="round"
           strokeDasharray={circumference}
           strokeDashoffset={offset}
           transform="rotate(-90 58 58)"
-          filter={`url(#${glowId})`}
           style={{ transition: 'stroke-dashoffset 0.45s cubic-bezier(0.16, 1, 0.3, 1)' }}
         />
       </svg>
@@ -208,42 +193,42 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     tab: 'cleaner',
     title: '智能清理',
-    desc: '系统缓存、浏览器残留、npm/pip/Xcode 与旧安装包',
+    desc: '缓存与构建垃圾',
     wellClass: 'icon-well-accent',
     icon: <Trash2 size={17} />,
   },
   {
     tab: 'analyzer',
     title: '空间分析',
-    desc: '交互式 Treemap 树状图钻取大目录与超大文件排行',
+    desc: '目录占比与大文件',
     wellClass: 'icon-well-success',
     icon: <HardDrive size={17} />,
   },
   {
     tab: 'duplicates',
     title: '重复与空目录',
-    desc: '三级哈希精准去重，智能保留副本并清理空目录',
+    desc: '重复文件与空目录',
     wellClass: 'icon-well-warning',
     icon: <Copy size={17} />,
   },
   {
     tab: 'organizer',
     title: '文件智能整理',
-    desc: '本地规则 + AI 语义分类，强制预览且支持一键撤销',
+    desc: '分类归档与撤销',
     wellClass: 'icon-well-violet',
     icon: <FolderKanban size={17} />,
   },
   {
     tab: 'media',
     title: '画廊',
-    desc: '跨目录平铺浏览图片与视频，按月筛选并批量清理',
+    desc: '跨目录图片视频',
     wellClass: 'icon-well-danger',
     icon: <Images size={17} />,
   },
   {
     tab: 'network',
     title: '网络诊断',
-    desc: '网卡代理检测、活跃连接抓取与 DNS / TCP / Ping',
+    desc: '网络与端口检测',
     wellClass: 'icon-well-cyan',
     icon: <Network size={17} />,
   },
@@ -288,7 +273,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return (
       <div className="empty-state">
         <RefreshCw size={24} className="spin" />
-        <div>正在读取系统内存、CPU 与磁盘信息...</div>
+        <div>读取系统信息中...</div>
       </div>
     );
   }
@@ -297,12 +282,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const recentCleanups = (cleanupHistory?.recent || []).slice(0, 5);
   const maxRecentFreed = Math.max(1, ...recentCleanups.map((item) => item.freedBytes));
 
-  const ramPalette =
+  const ramColor =
     memory.usagePercent > 85
-      ? { from: '#f43f5e', to: '#e11d48', glow: 'rgba(225, 29, 72, 0.35)' }
+      ? 'var(--danger)'
       : memory.usagePercent > 65
-      ? { from: '#f59e0b', to: '#d97706', glow: 'rgba(217, 119, 6, 0.32)' }
-      : { from: '#0284c7', to: '#06b6d4', glow: 'rgba(2, 132, 199, 0.32)' };
+      ? 'var(--warning)'
+      : 'var(--accent)';
 
   const cpuStatus = getCpuStatus(cpu.usagePercent);
   const osLabel =
@@ -338,14 +323,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </span>
             </div>
             <div className="muted truncate" style={{ fontSize: 12, marginTop: 2 }}>
-              {cpu.model} · {cpu.cores} 核心 · 已持续运行 {formatUptime(snapshot.uptimeSeconds)}
+              {cpu.model} · {cpu.cores} 核 · 运行 {formatUptime(snapshot.uptimeSeconds)}
             </div>
           </div>
         </div>
 
         <button type="button" className="btn btn-sm" onClick={handleRefreshAll}>
           <RefreshCw size={13} />
-          <span>立即刷新</span>
+          <span>刷新</span>
         </button>
       </div>
 
@@ -358,7 +343,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <span className="icon-well icon-well-sm icon-well-accent">
                 <MemoryStick size={15} />
               </span>
-              <span>内存实时监控 (RAM)</span>
+              <span>内存 (RAM)</span>
             </div>
             <span className="badge badge-neutral tabular-nums">
               总计 {formatBytes(memory.total, 1)}
@@ -368,9 +353,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="row" style={{ gap: 18, alignItems: 'center' }}>
             <RingGauge
               percent={memory.usagePercent}
-              gradFrom={ramPalette.from}
-              gradTo={ramPalette.to}
-              glowColor={ramPalette.glow}
+              color={ramColor}
               label={`${memory.usagePercent.toFixed(0)}%`}
               sub="已占用"
             />
@@ -435,7 +418,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <span className="icon-well icon-well-sm icon-well-violet">
                 <Cpu size={15} />
               </span>
-              <span>处理器实时负载 (CPU)</span>
+              <span>处理器 (CPU)</span>
             </div>
             <div className="row" style={{ gap: 8 }}>
               <span className={`badge ${cpuStatus.badgeClass}`}>{cpuStatus.label}</span>
@@ -451,7 +434,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 className="progress-fill"
                 style={{
                   width: `${Math.min(100, cpu.usagePercent)}%`,
-                  background: 'linear-gradient(90deg, #0284c7 0%, #0ea5e9 55%, #14b8a6 100%)',
+                  background: 'var(--violet)',
                 }}
               />
             </div>
@@ -488,19 +471,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span className="icon-well icon-well-sm icon-well-success">
               <HardDrive size={15} />
             </span>
-            <span>磁盘与卷容量概览</span>
+            <span>磁盘与卷容量</span>
           </div>
-          <span className="badge badge-neutral">共检测到 {disks.length} 个存储卷</span>
+          <span className="badge badge-neutral">{disks.length} 个存储卷</span>
         </div>
 
         <div className="grid-2">
           {disks.map((disk) => {
-            const barGradient =
+            const barColor =
               disk.usagePercent > 88
-                ? 'linear-gradient(90deg, #f43f5e, #e11d48)'
+                ? 'var(--danger)'
                 : disk.usagePercent > 72
-                ? 'linear-gradient(90deg, #f59e0b, #d97706)'
-                : 'linear-gradient(90deg, #10b981, #059669)';
+                ? 'var(--warning)'
+                : 'var(--success)';
 
             return (
               <div key={disk.mount} className="bento-volume-card">
@@ -524,7 +507,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     className="btn btn-sm"
                     onClick={() => onAnalyzePath(disk.isSystem ? '' : disk.mount)}
                   >
-                    <span>分析空间</span>
+                    <span>分析</span>
                     <ArrowRight size={13} />
                   </button>
                 </div>
@@ -544,7 +527,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <div className="progress-track" style={{ height: 8, marginBottom: 8 }}>
                   <div
                     className="progress-fill"
-                    style={{ width: `${Math.min(100, disk.usagePercent)}%`, background: barGradient }}
+                    style={{ width: `${Math.min(100, disk.usagePercent)}%`, background: barColor }}
                   />
                 </div>
 
@@ -563,9 +546,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="row-between">
           <span style={{ fontSize: 13.5, fontWeight: 650, color: 'var(--text-secondary)' }}>
             快捷工作台
-          </span>
-          <span className="muted" style={{ fontSize: 11.5 }}>
-            一键直达核心清理、分析、画廊与网络诊断工具
           </span>
         </div>
 
@@ -586,7 +566,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </div>
                 <ChevronRight size={16} className="bento-action-chevron" />
               </div>
-              <div className="muted" style={{ fontSize: 12, lineHeight: 1.5 }}>
+              <div className="muted" style={{ fontSize: 12, lineHeight: 1.4 }}>
                 {action.desc}
               </div>
             </button>
@@ -601,27 +581,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span className="icon-well icon-well-sm icon-well-warning">
               <Trophy size={15} />
             </span>
-            <span>清理释放成绩单</span>
+            <span>清理统计</span>
             {cleanupHistory && cleanupHistory.totalRuns > 0 && (
-              <span className="badge badge-safe">累计 {cleanupHistory.totalRuns} 次清理</span>
+              <span className="badge badge-safe">{cleanupHistory.totalRuns} 次</span>
             )}
           </div>
           <button type="button" className="btn btn-sm" onClick={() => onNavigate('cleaner')}>
             <Sparkles size={13} color="var(--accent)" />
-            <span>去扫描清理</span>
+            <span>去清理</span>
             <ArrowRight size={13} />
           </button>
         </div>
 
         <div className="grid-4" style={{ gap: 10 }}>
           <div className="kpi-tile">
-            <span className="kpi-label">累计释放空间</span>
+            <span className="kpi-label">累计释放</span>
             <span className="kpi-value" style={{ fontSize: 20, color: 'var(--success)' }}>
               {formatBytes(cleanupHistory?.lifetimeFreedBytes || 0)}
             </span>
           </div>
           <div className="kpi-tile">
-            <span className="kpi-label">近 30 天释放</span>
+            <span className="kpi-label">近 30 天</span>
             <span className="kpi-value" style={{ fontSize: 20, color: 'var(--accent)' }}>
               {formatBytes(cleanupHistory?.last30DaysFreedBytes || 0)}
             </span>
@@ -651,31 +631,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             className="row-between"
             style={{
               marginTop: 4,
-              padding: '12px 14px',
-              borderRadius: 11,
+              padding: '10px 14px',
+              borderRadius: 'var(--radius-sm)',
               background: 'var(--bg-subtle)',
               border: '1px dashed var(--border-strong)',
               flexWrap: 'wrap',
               gap: 10,
             }}
           >
-            <div className="muted" style={{ fontSize: 12.5 }}>
-              还没有清理记录。立即扫描系统缓存、浏览器垃圾与开发构建产物，开启你的空间瘦身记录！
-            </div>
+            <span className="muted" style={{ fontSize: 12.5 }}>
+              暂无清理记录
+            </span>
             <button
               type="button"
               className="btn btn-sm btn-primary"
               onClick={() => onNavigate('cleaner')}
             >
               <Trash2 size={13} />
-              <span>去扫描清理</span>
+              <span>开始扫描</span>
             </button>
           </div>
         ) : (
           <div className="stack-sm" style={{ gap: 6, marginTop: 4 }}>
-            <div className="muted" style={{ fontSize: 11.5 }}>
-              最近 {recentCleanups.length} 次清理释放趋势
-            </div>
             {recentCleanups.map((entry) => {
               const barPct = Math.max(4, Math.min(100, (entry.freedBytes / maxRecentFreed) * 100));
               return (
@@ -700,9 +677,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       style={{
                         width: `${barPct}%`,
                         background:
-                          entry.mode === 'permanent'
-                            ? 'linear-gradient(90deg, #f59e0b, #e11d48)'
-                            : 'linear-gradient(90deg, #10b981, #0284c7)',
+                          entry.mode === 'permanent' ? 'var(--danger)' : 'var(--success)',
                       }}
                     />
                   </div>

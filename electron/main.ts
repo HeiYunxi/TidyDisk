@@ -632,7 +632,6 @@ function setupTray(): void {
 
 function createWindow(): void {
   const isMac = process.platform === 'darwin';
-  const isWin = process.platform === 'win32';
 
   mainWindow = new BrowserWindow({
     width: 1180,
@@ -640,10 +639,7 @@ function createWindow(): void {
     minWidth: 960,
     minHeight: 640,
     show: false,
-    backgroundColor: isMac ? '#00000000' : '#f4f6fc',
-    vibrancy: isMac ? 'under-window' : undefined,
-    visualEffectState: isMac ? 'active' : undefined,
-    backgroundMaterial: isWin ? 'mica' : undefined,
+    backgroundColor: '#f6f8fb',
     titleBarStyle: isMac ? 'hiddenInset' : 'default',
     trafficLightPosition: isMac ? { x: 18, y: 18 } : undefined,
     autoHideMenuBar: !isMac,

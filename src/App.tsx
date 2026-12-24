@@ -35,54 +35,44 @@ import { SettingsView } from './components/SettingsView';
 
 interface TabMeta {
   title: string;
-  subtitle: string;
   icon: React.ReactNode;
 }
 
 const TAB_META: Record<NavTab, TabMeta> = {
   dashboard: {
     title: '系统概览',
-    subtitle: '内存、CPU、运行进程与存储卷实时遥测',
     icon: <Activity size={16} />,
   },
   search: {
     title: '快速查找',
-    subtitle: '跨目录多关键词与通配符毫秒级检索',
     icon: <Search size={16} />,
   },
   media: {
     title: '画廊',
-    subtitle: '跨目录图片与视频平铺预览、筛选与批量管理',
     icon: <Images size={16} />,
   },
   cleaner: {
     title: '智能清理',
-    subtitle: '系统缓存、浏览器残留、构建垃圾与白名单保护',
     icon: <Trash2 size={16} />,
   },
   analyzer: {
     title: '空间分析',
-    subtitle: '交互式目录占比树状图与超大文件排行',
     icon: <HardDrive size={16} />,
   },
   duplicates: {
     title: '重复与空目录',
-    subtitle: '三级哈希精准查重，安全保留副本并清理空目录',
     icon: <Copy size={16} />,
   },
   organizer: {
     title: '文件智能整理',
-    subtitle: '规则与 AI 语义归档，强制预览且支持一键撤销',
     icon: <FolderKanban size={16} />,
   },
   network: {
     title: '网络诊断',
-    subtitle: '网卡代理探测、连接抓取与 DNS / TCP / Ping 工具',
     icon: <Network size={16} />,
   },
   settings: {
     title: '设置与 AI',
-    subtitle: '外观主题、安全删除策略、桌面监控宠与 AI 接口',
     icon: <Settings size={16} />,
   },
 };
@@ -100,7 +90,7 @@ const FALLBACK_SETTINGS: AppSettings = {
   autoLaunch: false,
   deleteMode: 'trash',
   theme: 'light',
-  surfaceStyle: 'frosted',
+  surfaceStyle: 'solid',
   accentColor: 'ocean',
   aiConfig: {
     enabled: false,
@@ -175,12 +165,11 @@ export function App() {
   }, [effectiveTheme, isDevTheme]);
 
   useEffect(() => {
-    const surface = settings.surfaceStyle || 'frosted';
+    const surface = settings.surfaceStyle || 'solid';
     const accent = settings.accentColor || 'ocean';
     document.documentElement.setAttribute('data-surface', surface);
     document.documentElement.setAttribute('data-accent', accent);
-    document.documentElement.classList.toggle('is-mac-vibrancy', isMac);
-  }, [settings.surfaceStyle, settings.accentColor, isMac]);
+  }, [settings.surfaceStyle, settings.accentColor]);
 
   useEffect(() => {
     const width = sidebarCollapsed ? '68px' : '236px';
@@ -309,10 +298,7 @@ export function App() {
             <span className="topbar-icon-badge" aria-hidden="true">
               {currentMeta.icon}
             </span>
-            <div className="topbar-title-group">
-              <h1 className="topbar-title">{currentMeta.title}</h1>
-              <span className="topbar-subtitle">{currentMeta.subtitle}</span>
-            </div>
+            <h1 className="topbar-title">{currentMeta.title}</h1>
           </div>
 
           <div className="topbar-actions no-drag">
@@ -325,7 +311,7 @@ export function App() {
                 onClick={() => selectTab('search')}
               >
                 <Search size={13} />
-                <span>快速查找...</span>
+                <span>快速查找</span>
                 <kbd className="topbar-kbd">{isMac ? '⌘K' : 'Ctrl+K'}</kbd>
               </button>
             )}
@@ -338,7 +324,7 @@ export function App() {
               onClick={() => void window.tidyApi.toggleDesktopPet()}
             >
               <Cat size={14} />
-              <span>{settings.showDesktopPet ? '桌宠监控中' : '开启桌宠'}</span>
+              <span>{settings.showDesktopPet ? '桌宠' : '开启桌宠'}</span>
               {settings.showDesktopPet && <span className="status-dot status-dot-live" />}
             </button>
 
@@ -358,12 +344,12 @@ export function App() {
               {settings.deleteMode === 'permanent' ? (
                 <>
                   <ShieldAlert size={13} />
-                  <span>彻底删除模式</span>
+                  <span>彻底删除</span>
                 </>
               ) : (
                 <>
                   <ShieldCheck size={13} />
-                  <span>废纸篓安全模式</span>
+                  <span>废纸篓模式</span>
                 </>
               )}
             </button>
