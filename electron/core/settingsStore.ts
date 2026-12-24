@@ -6,7 +6,7 @@ export const PET_OPACITY_MIN = 0.45;
 export const PET_OPACITY_MAX = 1.0;
 
 export function normalizeTheme(value: unknown): ThemeMode {
-  if (value === 'light' || value === 'dark' || value === 'system') {
+  if (value === 'light' || value === 'dark' || value === 'dev' || value === 'system') {
     return value;
   }
   return DEFAULT_SETTINGS.theme;

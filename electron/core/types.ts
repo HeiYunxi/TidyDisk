@@ -298,7 +298,7 @@ export interface WatchStatus {
 
 export type PetSkin = 'cat' | 'orb' | 'pill';
 
-export type ThemeMode = 'light' | 'dark' | 'system';
+export type ThemeMode = 'light' | 'dark' | 'dev' | 'system';
 
 export type SurfaceStyle = 'frosted' | 'crystal' | 'solid';
 

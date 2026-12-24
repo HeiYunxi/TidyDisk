@@ -250,6 +250,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </button>
             <button
               type="button"
+              className={`pill-tab ${draft.theme === 'dev' ? 'active' : ''}`}
+              onClick={() =>
+                void saveImmediate({ ...draft, theme: 'dev' }, '已切换为「极客终端」程序员风格')
+              }
+            >
+              <span className="row" style={{ gap: 5 }}>
+                <Terminal size={13} aria-hidden="true" /> 极客终端
+              </span>
+            </button>
+            <button
+              type="button"
               className={`pill-tab ${draft.theme === 'system' ? 'active' : ''}`}
               onClick={() =>
                 void saveImmediate({ ...draft, theme: 'system' }, '已切换为跟随系统主题')

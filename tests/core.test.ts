@@ -855,9 +855,10 @@ describe('settings store pet opacity & snap-to-edge defaults/clamping', () => {
     expect(reloadedHigh.petSnapToEdge).toBe(true);
   });
 
-  it('persists light, dark, and system themes and normalizes invalid theme values', async () => {
+  it('persists light, dark, dev, and system themes and normalizes invalid theme values', async () => {
     expect(normalizeTheme('light')).toBe('light');
     expect(normalizeTheme('dark')).toBe('dark');
+    expect(normalizeTheme('dev')).toBe('dev');
     expect(normalizeTheme('system')).toBe('system');
     expect(normalizeTheme('midnight')).toBe(DEFAULT_SETTINGS.theme);
     expect(normalizeTheme(null)).toBe(DEFAULT_SETTINGS.theme);
@@ -866,7 +867,7 @@ describe('settings store pet opacity & snap-to-edge defaults/clamping', () => {
     const initial = await store.load();
     expect(initial.theme).toBe('light');
 
-    for (const mode of ['system', 'dark', 'light'] as const) {
+    for (const mode of ['system', 'dev', 'dark', 'light'] as const) {
       const saved = await store.save({ ...initial, theme: mode });
       expect(saved.theme).toBe(mode);
       const reloaded = await store.load();
