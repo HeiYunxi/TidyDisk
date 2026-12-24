@@ -9,6 +9,7 @@ import {
   Copy,
   Download,
   Globe,
+  Lock,
   Network,
   Pause,
   Play,
@@ -33,6 +34,7 @@ import type {
   PingResult,
   TcpProbeResult,
 } from '../types/electron';
+import { useToast } from './ToastProvider';
 
 interface NetworkViewProps {
   isActive: boolean;
@@ -75,14 +77,36 @@ function getLatencyBadgeClass(reachable: boolean, latencyMs: number | null): str
   return 'badge-caution';
 }
 
-function getStateBadgeClass(state: string, protocol: 'TCP' | 'UDP'): string {
-  if (state === 'LISTEN') return 'badge-safe';
-  if (state === 'ESTABLISHED') return 'badge-info';
-  if (protocol === 'UDP') return 'badge-neutral';
-  if (state.includes('WAIT') || state.includes('SYN') || state.includes('FIN')) {
-    return 'badge-moderate';
+function getLatencyColor(reachable: boolean, latencyMs: number | null): string {
+  if (!reachable || latencyMs === null) return 'var(--danger)';
+  if (latencyMs < 80) return 'var(--success)';
+  if (latencyMs < 250) return 'var(--warning)';
+  return 'var(--danger)';
+}
+
+function getLatencyBarPercent(reachable: boolean, latencyMs: number | null): number {
+  if (!reachable || latencyMs === null) return 100;
+  // Logarithmic-feeling visual scale: 10ms -> ~14%, 80ms -> ~38%, 250ms -> ~72%, 500ms+ -> 100%
+  return Math.min(100, Math.max(10, Math.round((latencyMs / 400) * 100)));
+}
+
+function getStateVisual(
+  state: string,
+  protocol: 'TCP' | 'UDP'
+): { badgeClass: string; dotColor: string } {
+  if (state === 'LISTEN') {
+    return { badgeClass: 'badge-safe', dotColor: 'var(--success)' };
   }
-  return 'badge-neutral';
+  if (state === 'ESTABLISHED') {
+    return { badgeClass: 'badge-info', dotColor: 'var(--accent)' };
+  }
+  if (protocol === 'UDP') {
+    return { badgeClass: 'badge-moderate', dotColor: 'var(--warning)' };
+  }
+  if (state.includes('WAIT') || state.includes('SYN') || state.includes('FIN')) {
+    return { badgeClass: 'badge-moderate', dotColor: 'var(--warning)' };
+  }
+  return { badgeClass: 'badge-neutral', dotColor: 'var(--text-muted)' };
 }
 
 function cleanIpcError(err: unknown): string {
@@ -91,6 +115,7 @@ function cleanIpcError(err: unknown): string {
 }
 
 export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
+  const toast = useToast();
   const [subTab, setSubTab] = useState<SubTab>('overview');
   const [copiedText, setCopiedText] = useState<string | null>(null);
 
@@ -136,18 +161,22 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
   const [dnsResult, setDnsResult] = useState<DnsLookupResult | null>(null);
   const [dnsError, setDnsError] = useState<string | null>(null);
 
-  const handleCopy = useCallback(async (text: string) => {
-    if (!text) return;
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedText(text);
-      setTimeout(() => {
-        setCopiedText((prev) => (prev === text ? null : prev));
-      }, 1800);
-    } catch {
-      // Ignore clipboard failures
-    }
-  }, []);
+  const handleCopy = useCallback(
+    async (text: string, label?: string) => {
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        setCopiedText(text);
+        toast.success(label ? `已复制${label}到剪贴板` : '已复制到剪贴板');
+        setTimeout(() => {
+          setCopiedText((prev) => (prev === text ? null : prev));
+        }, 1800);
+      } catch {
+        toast.error('复制失败');
+      }
+    },
+    [toast]
+  );
 
   const loadEnvironment = useCallback(async () => {
     setEnvLoading(true);
@@ -201,6 +230,18 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
     return () => clearInterval(timer);
   }, [isActive, subTab, autoRefresh, loadConnections]);
 
+  useEffect(() => {
+    if (!pendingKill) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !killing) {
+        e.preventDefault();
+        setPendingKill(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pendingKill, killing]);
+
   const externalInterfacesCount = useMemo(
     () => (env ? env.interfaces.filter((i) => !i.internal).length : 0),
     [env]
@@ -251,7 +292,16 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
 
   const handleExportCsv = () => {
     const rows = [
-      ['Process', 'PID', 'Protocol', 'LocalAddress', 'LocalPort', 'RemoteAddress', 'RemotePort', 'State'],
+      [
+        'Process',
+        'PID',
+        'Protocol',
+        'LocalAddress',
+        'LocalPort',
+        'RemoteAddress',
+        'RemotePort',
+        'State',
+      ],
       ...filteredConnections.map((c) => [
         `"${c.processName.replace(/"/g, '""')}"`,
         c.pid !== null ? String(c.pid) : '',
@@ -271,6 +321,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
     a.download = `tidydisk-connections-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+    toast.success(`已导出 ${filteredConnections.length} 条连接记录`);
   };
 
   const handleConfirmKill = async () => {
@@ -282,15 +333,13 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
       setPendingKill(null);
       setForceKill(false);
       if (res.terminatedCount > 0) {
-        setConnNotice({
-          type: 'success',
-          text: `已结束进程 ${target.processName} (PID ${target.pid})，端口 ${target.localPort} 正在释放`,
-        });
+        const msg = `已结束进程 ${target.processName} (PID ${target.pid})，端口 ${target.localPort} 正在释放`;
+        setConnNotice({ type: 'success', text: msg });
+        toast.success(msg);
       } else {
-        setConnNotice({
-          type: 'warning',
-          text: res.failed[0]?.error || '未能结束该进程（可能权限不足或已退出）',
-        });
+        const msg = res.failed[0]?.error || '未能结束该进程（可能权限不足或已退出）';
+        setConnNotice({ type: 'warning', text: msg });
+        toast.warning(msg);
       }
       setTimeout(() => void loadConnections(), 500);
     } finally {
@@ -350,19 +399,54 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
     }
   };
 
+  const isOnline = externalInterfacesCount > 0;
+
   return (
     <div className="stack-md">
-      {/* Header bar with sub-tabs */}
-      <div className="card row-between" style={{ padding: '12px 16px', flexWrap: 'wrap', gap: 12 }}>
-        <div className="row" style={{ gap: 10 }}>
+      {/* Top Header Strip with Live Status Dot & Segmented Sub-tabs */}
+      <div
+        className="card row-between"
+        style={{ padding: '12px 16px', flexWrap: 'wrap', gap: 12 }}
+      >
+        <div className="row-wrap" style={{ gap: 12 }}>
+          <div
+            className="row"
+            style={{
+              gap: 7,
+              padding: '5px 10px',
+              borderRadius: 99,
+              background: isOnline ? 'var(--success-soft)' : 'var(--warning-soft)',
+              color: isOnline ? 'var(--success)' : 'var(--warning)',
+              fontSize: 12,
+              fontWeight: 650,
+            }}
+          >
+            <span
+              aria-hidden="true"
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: '50%',
+                background: isOnline ? 'var(--success)' : 'var(--warning)',
+                boxShadow: isOnline
+                  ? '0 0 0 3px rgba(16, 185, 129, 0.25)'
+                  : '0 0 0 3px rgba(245, 158, 11, 0.25)',
+                display: 'inline-block',
+              }}
+            />
+            <span>{envLoading ? '检测中' : isOnline ? '网络在线' : '未检测到外网网卡'}</span>
+          </div>
+
           <div className="pill-tabs">
             <button
+              type="button"
               className={`pill-tab ${subTab === 'overview' ? 'active' : ''}`}
               onClick={() => setSubTab('overview')}
             >
               环境与连通性
             </button>
             <button
+              type="button"
               className={`pill-tab ${subTab === 'connections' ? 'active' : ''}`}
               onClick={() => setSubTab('connections')}
             >
@@ -370,13 +454,19 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
               {connSnap && (
                 <span
                   className="mono"
-                  style={{ marginLeft: 6, fontSize: 11, opacity: 0.75 }}
+                  style={{
+                    marginLeft: 6,
+                    fontSize: 11,
+                    opacity: 0.78,
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
                 >
                   {connSnap.totalCount}
                 </span>
               )}
             </button>
             <button
+              type="button"
               className={`pill-tab ${subTab === 'tools' ? 'active' : ''}`}
               onClick={() => setSubTab('tools')}
             >
@@ -386,7 +476,8 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
 
           {copiedText && (
             <span className="badge badge-safe">
-              <Check size={12} /> 已复制 {copiedText.length > 26 ? `${copiedText.slice(0, 26)}…` : copiedText}
+              <Check size={12} aria-hidden="true" /> 已复制{' '}
+              {copiedText.length > 24 ? `${copiedText.slice(0, 24)}…` : copiedText}
             </span>
           )}
         </div>
@@ -395,19 +486,21 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
           {subTab === 'overview' && (
             <>
               <button
+                type="button"
                 className="btn btn-sm"
                 onClick={() => void loadEnvironment()}
                 disabled={envLoading}
               >
-                <RefreshCw size={13} className={envLoading ? 'spin' : ''} />
+                <RefreshCw size={13} className={envLoading ? 'spin' : ''} aria-hidden="true" />
                 刷新环境
               </button>
               <button
+                type="button"
                 className="btn btn-sm btn-primary"
                 onClick={() => void runHealthCheck()}
                 disabled={checking}
               >
-                <Activity size={13} className={checking ? 'spin' : ''} />
+                <Activity size={13} className={checking ? 'spin' : ''} aria-hidden="true" />
                 {checking ? '体检中...' : '开始网络体检'}
               </button>
             </>
@@ -416,19 +509,25 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
           {subTab === 'connections' && (
             <>
               <button
+                type="button"
                 className={`btn btn-sm ${autoRefresh ? 'btn-primary' : ''}`}
                 onClick={() => setAutoRefresh((v) => !v)}
                 title="每 5 秒自动抓取当前活动连接与监听端口"
               >
-                {autoRefresh ? <Pause size={13} /> : <Play size={13} />}
+                {autoRefresh ? (
+                  <Pause size={13} aria-hidden="true" />
+                ) : (
+                  <Play size={13} aria-hidden="true" />
+                )}
                 {autoRefresh ? '自动刷新中 (5s)' : '自动刷新'}
               </button>
               <button
+                type="button"
                 className="btn btn-sm"
                 onClick={() => void loadConnections()}
                 disabled={connLoading}
               >
-                <RefreshCw size={13} className={connLoading ? 'spin' : ''} />
+                <RefreshCw size={13} className={connLoading ? 'spin' : ''} aria-hidden="true" />
                 立即抓取
               </button>
             </>
@@ -439,58 +538,148 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
       {/* ==================== TAB 1: OVERVIEW & CONNECTIVITY ==================== */}
       {subTab === 'overview' && (
         <div className="stack-md">
-          {/* Top 4 KPI summary cards */}
+          {/* 4-Column KPI Strip with Tinted Icon Wells */}
           <div className="grid-4">
-            <div className="card stack-sm" style={{ padding: '14px 16px' }}>
+            <div className="card stack-sm" style={{ padding: '15px 16px' }}>
               <div className="row-between">
-                <span className="muted" style={{ fontSize: 12 }}>主机名 / 网关</span>
-                <Server size={16} color="var(--accent)" />
+                <span className="muted" style={{ fontSize: 12, fontWeight: 550 }}>
+                  主机名 / 网关
+                </span>
+                <div
+                  aria-hidden="true"
+                  style={{
+                    width: 30,
+                    height: 30,
+                    borderRadius: 8,
+                    background: 'var(--accent-soft)',
+                    color: 'var(--accent)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Server size={15} />
+                </div>
               </div>
-              <div className="truncate" style={{ fontSize: 16, fontWeight: 700 }} title={env?.hostname}>
+              <div
+                className="truncate"
+                style={{ fontSize: 16.5, fontWeight: 750 }}
+                title={env?.hostname}
+              >
                 {env?.hostname || '读取中...'}
               </div>
-              <div className="mono muted truncate">
+              <div
+                className="mono muted truncate"
+                style={{ fontVariantNumeric: 'tabular-nums' }}
+              >
                 网关: {env?.defaultGateway || '未检测到'}
               </div>
             </div>
 
-            <div className="card stack-sm" style={{ padding: '14px 16px' }}>
+            <div className="card stack-sm" style={{ padding: '15px 16px' }}>
               <div className="row-between">
-                <span className="muted" style={{ fontSize: 12 }}>活动网络接口</span>
-                <Network size={16} color="#0ea5e9" />
+                <span className="muted" style={{ fontSize: 12, fontWeight: 550 }}>
+                  活跃网络接口
+                </span>
+                <div
+                  aria-hidden="true"
+                  style={{
+                    width: 30,
+                    height: 30,
+                    borderRadius: 8,
+                    background: 'var(--accent-soft)',
+                    color: 'var(--accent)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Network size={15} />
+                </div>
               </div>
-              <div style={{ fontSize: 18, fontWeight: 700 }}>
+              <div
+                style={{
+                  fontSize: 18,
+                  fontWeight: 750,
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
                 {externalInterfacesCount}{' '}
                 <span className="muted" style={{ fontSize: 12, fontWeight: 500 }}>
-                  个外部网卡 / 共 {env?.interfaces.length ?? 0} 个
+                  个外网网卡 / 共 {env?.interfaces.length ?? 0} 个
                 </span>
               </div>
-              <div className="mono muted truncate">
+              <div
+                className="mono muted truncate"
+                style={{ fontVariantNumeric: 'tabular-nums' }}
+              >
                 主 IP: {env?.interfaces.find((i) => !i.internal && i.ipv4)?.ipv4 || '未分配'}
               </div>
             </div>
 
-            <div className="card stack-sm" style={{ padding: '14px 16px' }}>
+            <div className="card stack-sm" style={{ padding: '15px 16px' }}>
               <div className="row-between">
-                <span className="muted" style={{ fontSize: 12 }}>DNS 服务器</span>
-                <Globe size={16} color="#10b981" />
+                <span className="muted" style={{ fontSize: 12, fontWeight: 550 }}>
+                  DNS 服务器
+                </span>
+                <div
+                  aria-hidden="true"
+                  style={{
+                    width: 30,
+                    height: 30,
+                    borderRadius: 8,
+                    background: 'var(--success-soft)',
+                    color: 'var(--success)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Globe size={15} />
+                </div>
               </div>
-              <div style={{ fontSize: 18, fontWeight: 700 }}>
+              <div
+                style={{
+                  fontSize: 18,
+                  fontWeight: 750,
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
                 {env?.dnsServers.length ?? 0}{' '}
-                <span className="muted" style={{ fontSize: 12, fontWeight: 500 }}>个已配置</span>
+                <span className="muted" style={{ fontSize: 12, fontWeight: 500 }}>
+                  个已配置
+                </span>
               </div>
-              <div className="mono muted truncate">
+              <div
+                className="mono muted truncate"
+                style={{ fontVariantNumeric: 'tabular-nums' }}
+              >
                 首选: {env?.dnsServers[0] || '系统默认'}
               </div>
             </div>
 
-            <div className="card stack-sm" style={{ padding: '14px 16px' }}>
+            <div className="card stack-sm" style={{ padding: '15px 16px' }}>
               <div className="row-between">
-                <span className="muted" style={{ fontSize: 12 }}>系统代理状态</span>
-                <Shield
-                  size={16}
-                  color={env?.proxy.enabled ? 'var(--warning)' : 'var(--success)'}
-                />
+                <span className="muted" style={{ fontSize: 12, fontWeight: 550 }}>
+                  系统代理状态
+                </span>
+                <div
+                  aria-hidden="true"
+                  style={{
+                    width: 30,
+                    height: 30,
+                    borderRadius: 8,
+                    background: env?.proxy.enabled
+                      ? 'var(--warning-soft)'
+                      : 'var(--success-soft)',
+                    color: env?.proxy.enabled ? 'var(--warning)' : 'var(--success)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Shield size={15} />
+                </div>
               </div>
               <div className="row" style={{ gap: 6 }}>
                 <span
@@ -511,68 +700,140 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
             </div>
           </div>
 
-          {/* One-click Connectivity Health Check */}
+          {/* One-click Connectivity Health Check with Visual Latency Bars */}
           <div className="card stack-sm">
             <div className="card-header" style={{ marginBottom: 4 }}>
-              <div>
-                <div className="card-title">
-                  <Wifi size={17} color="var(--accent)" />
-                  一键连通性体检
+              <div className="row" style={{ gap: 10 }}>
+                <div
+                  aria-hidden="true"
+                  style={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: 9,
+                    background: 'var(--accent-soft)',
+                    color: 'var(--accent)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <Wifi size={17} />
                 </div>
-                <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-                  并发探测 DNS 解析耗时与 TCP 443 握手延迟，快速定位国内外访问异常
+                <div>
+                  <div className="card-title">一键连通性体检</div>
+                  <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+                    并发探测 DNS 解析耗时与 TCP 443 握手延迟，快速定位国内外访问异常
+                  </div>
                 </div>
               </div>
               <button
+                type="button"
                 className="btn btn-sm btn-primary"
                 onClick={() => void runHealthCheck()}
                 disabled={checking}
               >
-                <Activity size={13} className={checking ? 'spin' : ''} />
+                <Activity size={13} className={checking ? 'spin' : ''} aria-hidden="true" />
                 {checking ? '正在探测 4 个节点...' : checks ? '重新体检' : '开始网络体检'}
               </button>
             </div>
 
             {checks ? (
               <div className="grid-4">
-                {checks.map((item) => (
-                  <div key={item.id} className="net-probe-card">
-                    <div className="row-between" style={{ marginBottom: 6 }}>
-                      <strong style={{ fontSize: 13.5 }}>{item.name}</strong>
-                      <span className={`badge ${getLatencyBadgeClass(item.reachable, item.latencyMs)}`}>
-                        {item.reachable && item.latencyMs !== null
-                          ? `${item.latencyMs} ms`
-                          : '不可达'}
-                      </span>
-                    </div>
-                    <div className="mono muted truncate">
-                      {item.host}:{item.port}
-                    </div>
-                    <div className="row-between" style={{ marginTop: 8, fontSize: 11.5 }}>
-                      <span className="mono muted truncate" title={item.resolvedIp || ''}>
-                        IP: {item.resolvedIp || '-'}
-                      </span>
-                      <span className="muted">
-                        {item.dnsMs !== null && item.dnsMs !== undefined
-                          ? `DNS ${item.dnsMs}ms`
-                          : '直连 IP'}
-                      </span>
-                    </div>
-                    {!item.reachable && item.error && (
-                      <div
-                        className="truncate"
-                        style={{ color: 'var(--danger)', fontSize: 11.5, marginTop: 6 }}
-                        title={item.error}
-                      >
-                        {item.error}
+                {checks.map((item) => {
+                  const barColor = getLatencyColor(item.reachable, item.latencyMs);
+                  const barPct = getLatencyBarPercent(item.reachable, item.latencyMs);
+                  return (
+                    <div
+                      key={item.id}
+                      className="net-probe-card stack-sm"
+                      style={{ gap: 8, background: 'var(--bg-app)' }}
+                    >
+                      <div className="row-between">
+                        <div className="row" style={{ gap: 7, minWidth: 0 }}>
+                          <span
+                            aria-hidden="true"
+                            style={{
+                              width: 8,
+                              height: 8,
+                              borderRadius: '50%',
+                              background: barColor,
+                              boxShadow: `0 0 0 3px ${
+                                item.reachable ? 'var(--success-soft)' : 'var(--danger-soft)'
+                              }`,
+                              flexShrink: 0,
+                            }}
+                          />
+                          <strong className="truncate" style={{ fontSize: 13.5 }}>
+                            {item.name}
+                          </strong>
+                        </div>
+                        <span
+                          className={`badge ${getLatencyBadgeClass(item.reachable, item.latencyMs)}`}
+                          style={{ fontVariantNumeric: 'tabular-nums' }}
+                        >
+                          {item.reachable && item.latencyMs !== null
+                            ? `${item.latencyMs} ms`
+                            : '不可达'}
+                        </span>
                       </div>
-                    )}
-                  </div>
-                ))}
+
+                      {/* Proportional Visual Latency Bar */}
+                      <div className="progress-track" style={{ height: 5 }}>
+                        <div
+                          className="progress-fill"
+                          style={{
+                            width: `${barPct}%`,
+                            background: barColor,
+                            borderRadius: 99,
+                          }}
+                        />
+                      </div>
+
+                      <div className="mono muted truncate" style={{ fontSize: 11.5 }}>
+                        {item.host}:{item.port}
+                      </div>
+
+                      <div
+                        className="row-between"
+                        style={{
+                          fontSize: 11,
+                          gap: 6,
+                          fontVariantNumeric: 'tabular-nums',
+                        }}
+                      >
+                        <span
+                          className="badge badge-neutral mono truncate"
+                          style={{ maxWidth: 120, fontWeight: 500 }}
+                          title={item.resolvedIp || ''}
+                        >
+                          {item.resolvedIp || '-'}
+                        </span>
+                        <span className="badge badge-neutral mono" style={{ fontWeight: 550 }}>
+                          {item.dnsMs !== null && item.dnsMs !== undefined
+                            ? `DNS ${item.dnsMs}ms`
+                            : '直连 IP'}
+                        </span>
+                      </div>
+
+                      {!item.reachable && item.error && (
+                        <div
+                          className="truncate"
+                          style={{ color: 'var(--danger)', fontSize: 11.5 }}
+                          title={item.error}
+                        >
+                          {item.error}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             ) : (
               <div className="net-empty-inline">
-                <span>点击「开始网络体检」同时测试 Cloudflare DNS、阿里 DNS、GitHub 与百度连通性。</span>
+                <span>
+                  点击「开始网络体检」同时测试 Cloudflare DNS、阿里 DNS、GitHub 与百度连通性。
+                </span>
               </div>
             )}
           </div>
@@ -581,14 +842,18 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
           <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
             <div
               className="row-between"
-              style={{ padding: '14px 18px', borderBottom: '1px solid var(--border)' }}
+              style={{
+                padding: '14px 18px',
+                borderBottom: '1px solid var(--border)',
+                background: 'var(--bg-subtle)',
+              }}
             >
               <div className="card-title">
-                <Network size={17} color="#0ea5e9" />
+                <Network size={16} color="var(--accent)" aria-hidden="true" />
                 本机网络接口 (Interfaces)
               </div>
               <span className="muted" style={{ fontSize: 12 }}>
-                点击 IP 或 MAC 地址可快速复制
+                点击 IP 或 MAC 地址可一键复制
               </span>
             </div>
 
@@ -620,28 +885,36 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                       <td>
                         {iface.ipv4 ? (
                           <button
+                            type="button"
                             className="net-copy-chip mono"
-                            onClick={() => void handleCopy(iface.ipv4!)}
+                            style={{ fontVariantNumeric: 'tabular-nums' }}
+                            onClick={() => void handleCopy(iface.ipv4!, 'IPv4 地址')}
                             title="点击复制 IPv4"
                           >
                             {iface.ipv4}
-                            <Copy size={11} />
+                            <Copy size={11} aria-hidden="true" />
                           </button>
                         ) : (
                           <span className="muted">-</span>
                         )}
                       </td>
-                      <td className="mono muted">{iface.netmask || '-'}</td>
+                      <td
+                        className="mono muted"
+                        style={{ fontVariantNumeric: 'tabular-nums' }}
+                      >
+                        {iface.netmask || '-'}
+                      </td>
                       <td style={{ maxWidth: 240 }}>
                         {iface.ipv6 ? (
                           <button
+                            type="button"
                             className="net-copy-chip mono truncate"
                             style={{ maxWidth: 220 }}
-                            onClick={() => void handleCopy(iface.ipv6!)}
+                            onClick={() => void handleCopy(iface.ipv6!, 'IPv6 地址')}
                             title={`点击复制 IPv6: ${iface.ipv6}`}
                           >
                             <span className="truncate">{iface.ipv6}</span>
-                            <Copy size={11} style={{ flexShrink: 0 }} />
+                            <Copy size={11} style={{ flexShrink: 0 }} aria-hidden="true" />
                           </button>
                         ) : (
                           <span className="muted">-</span>
@@ -650,12 +923,13 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                       <td>
                         {iface.mac ? (
                           <button
+                            type="button"
                             className="net-copy-chip mono"
-                            onClick={() => void handleCopy(iface.mac!)}
+                            onClick={() => void handleCopy(iface.mac!, 'MAC 地址')}
                             title="点击复制 MAC 地址"
                           >
                             {iface.mac}
-                            <Copy size={11} />
+                            <Copy size={11} aria-hidden="true" />
                           </button>
                         ) : (
                           <span className="muted">-</span>
@@ -665,7 +939,11 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                   ))}
                   {(!env || env.interfaces.length === 0) && (
                     <tr>
-                      <td colSpan={6} className="muted" style={{ textAlign: 'center', padding: 24 }}>
+                      <td
+                        colSpan={6}
+                        className="muted"
+                        style={{ textAlign: 'center', padding: 28 }}
+                      >
                         {envLoading ? '正在读取本机网络接口...' : '未检测到活动网络接口'}
                       </td>
                     </tr>
@@ -679,7 +957,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
           <div className="grid-2">
             <div className="card stack-sm">
               <div className="card-title">
-                <Globe size={16} color="#10b981" />
+                <Globe size={16} color="var(--success)" aria-hidden="true" />
                 DNS 与路由详情
               </div>
               <div className="stack-sm">
@@ -687,11 +965,12 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                   <span className="muted">默认网关</span>
                   {env?.defaultGateway ? (
                     <button
+                      type="button"
                       className="net-copy-chip mono"
-                      onClick={() => void handleCopy(env.defaultGateway!)}
+                      onClick={() => void handleCopy(env.defaultGateway!, '默认网关')}
                     >
                       {env.defaultGateway}
-                      <Copy size={11} />
+                      <Copy size={11} aria-hidden="true" />
                     </button>
                   ) : (
                     <span className="muted">未检测到</span>
@@ -706,12 +985,13 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                       env.dnsServers.map((server) => (
                         <button
                           key={server}
+                          type="button"
                           className="net-copy-chip mono"
-                          onClick={() => void handleCopy(server)}
+                          onClick={() => void handleCopy(server, 'DNS 地址')}
                           title="点击复制 DNS 地址"
                         >
                           {server}
-                          <Copy size={11} />
+                          <Copy size={11} aria-hidden="true" />
                         </button>
                       ))
                     ) : (
@@ -727,11 +1007,13 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
             <div className="card stack-sm">
               <div className="row-between">
                 <div className="card-title">
-                  <Shield size={16} color="var(--warning)" />
+                  <Shield size={16} color="var(--warning)" aria-hidden="true" />
                   系统代理详情
                 </div>
                 {env && (
-                  <span className={`badge ${env.proxy.enabled ? 'badge-moderate' : 'badge-neutral'}`}>
+                  <span
+                    className={`badge ${env.proxy.enabled ? 'badge-moderate' : 'badge-neutral'}`}
+                  >
                     {PROXY_SOURCE_LABELS[env.proxy.source]}
                   </span>
                 )}
@@ -743,10 +1025,11 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                     <div className="row-between">
                       <span className="muted">HTTP 代理</span>
                       <button
+                        type="button"
                         className="net-copy-chip mono"
-                        onClick={() => void handleCopy(env.proxy.httpProxy!)}
+                        onClick={() => void handleCopy(env.proxy.httpProxy!, 'HTTP 代理')}
                       >
-                        {env.proxy.httpProxy} <Copy size={11} />
+                        {env.proxy.httpProxy} <Copy size={11} aria-hidden="true" />
                       </button>
                     </div>
                   )}
@@ -754,10 +1037,11 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                     <div className="row-between">
                       <span className="muted">HTTPS 代理</span>
                       <button
+                        type="button"
                         className="net-copy-chip mono"
-                        onClick={() => void handleCopy(env.proxy.httpsProxy!)}
+                        onClick={() => void handleCopy(env.proxy.httpsProxy!, 'HTTPS 代理')}
                       >
-                        {env.proxy.httpsProxy} <Copy size={11} />
+                        {env.proxy.httpsProxy} <Copy size={11} aria-hidden="true" />
                       </button>
                     </div>
                   )}
@@ -765,10 +1049,11 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                     <div className="row-between">
                       <span className="muted">SOCKS 代理</span>
                       <button
+                        type="button"
                         className="net-copy-chip mono"
-                        onClick={() => void handleCopy(env.proxy.socksProxy!)}
+                        onClick={() => void handleCopy(env.proxy.socksProxy!, 'SOCKS 代理')}
                       >
-                        {env.proxy.socksProxy} <Copy size={11} />
+                        {env.proxy.socksProxy} <Copy size={11} aria-hidden="true" />
                       </button>
                     </div>
                   )}
@@ -776,12 +1061,13 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                     <div className="row-between">
                       <span className="muted">PAC 脚本</span>
                       <button
+                        type="button"
                         className="net-copy-chip mono truncate"
                         style={{ maxWidth: 260 }}
-                        onClick={() => void handleCopy(env.proxy.pacUrl!)}
+                        onClick={() => void handleCopy(env.proxy.pacUrl!, 'PAC 地址')}
                       >
                         <span className="truncate">{env.proxy.pacUrl}</span>
-                        <Copy size={11} style={{ flexShrink: 0 }} />
+                        <Copy size={11} style={{ flexShrink: 0 }} aria-hidden="true" />
                       </button>
                     </div>
                   )}
@@ -790,7 +1076,10 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                       <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>
                         忽略代理规则 ({env.proxy.bypassList.length})
                       </div>
-                      <div className="mono muted" style={{ fontSize: 11.5, wordBreak: 'break-all' }}>
+                      <div
+                        className="mono muted"
+                        style={{ fontSize: 11.5, wordBreak: 'break-all' }}
+                      >
                         {env.proxy.bypassList.slice(0, 12).join(', ')}
                         {env.proxy.bypassList.length > 12 ? ' ...' : ''}
                       </div>
@@ -811,35 +1100,89 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
       {subTab === 'connections' && (
         <div className="stack-md">
           {/* Summary Stats Strip */}
-          <div className="grid-4">
-            <div className="card" style={{ padding: '12px 16px' }}>
-              <div className="muted" style={{ fontSize: 12 }}>当前抓取连接总数</div>
-              <div style={{ fontSize: 20, fontWeight: 700, marginTop: 2 }}>{connStats.total}</div>
+          <div className="grid-4" style={{ fontVariantNumeric: 'tabular-nums' }}>
+            <div className="card" style={{ padding: '14px 16px' }}>
+              <div className="muted" style={{ fontSize: 12 }}>
+                当前抓取连接总数
+              </div>
+              <div style={{ fontSize: 22, fontWeight: 800, marginTop: 3 }}>
+                {connStats.total}
+              </div>
             </div>
-            <div className="card" style={{ padding: '12px 16px' }}>
-              <div className="muted" style={{ fontSize: 12 }}>本地监听端口 (LISTEN)</div>
-              <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--success)', marginTop: 2 }}>
+            <div className="card" style={{ padding: '14px 16px' }}>
+              <div className="row" style={{ gap: 6 }}>
+                <span
+                  aria-hidden="true"
+                  style={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: '50%',
+                    background: 'var(--success)',
+                  }}
+                />
+                <span className="muted" style={{ fontSize: 12 }}>
+                  本地监听端口 (LISTEN)
+                </span>
+              </div>
+              <div
+                style={{
+                  fontSize: 22,
+                  fontWeight: 800,
+                  color: 'var(--success)',
+                  marginTop: 3,
+                }}
+              >
                 {connStats.listenCount}
               </div>
             </div>
-            <div className="card" style={{ padding: '12px 16px' }}>
-              <div className="muted" style={{ fontSize: 12 }}>已建立连接 (ESTABLISHED)</div>
-              <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--accent)', marginTop: 2 }}>
+            <div className="card" style={{ padding: '14px 16px' }}>
+              <div className="row" style={{ gap: 6 }}>
+                <span
+                  aria-hidden="true"
+                  style={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: '50%',
+                    background: 'var(--accent)',
+                  }}
+                />
+                <span className="muted" style={{ fontSize: 12 }}>
+                  已建立连接 (ESTABLISHED)
+                </span>
+              </div>
+              <div
+                style={{
+                  fontSize: 22,
+                  fontWeight: 800,
+                  color: 'var(--accent)',
+                  marginTop: 3,
+                }}
+              >
                 {connStats.establishedCount}
               </div>
             </div>
-            <div className="card" style={{ padding: '12px 16px' }}>
-              <div className="muted" style={{ fontSize: 12 }}>涉及活跃进程</div>
-              <div style={{ fontSize: 20, fontWeight: 700, marginTop: 2 }}>
+            <div className="card" style={{ padding: '14px 16px' }}>
+              <div className="muted" style={{ fontSize: 12 }}>
+                涉及活跃进程
+              </div>
+              <div style={{ fontSize: 22, fontWeight: 800, marginTop: 3 }}>
                 {connStats.processCount}
               </div>
             </div>
           </div>
 
           {connNotice && (
-            <div className={`banner ${connNotice.type === 'success' ? 'banner-success' : 'banner-warning'}`}>
+            <div
+              className={`banner ${
+                connNotice.type === 'success' ? 'banner-success' : 'banner-warning'
+              }`}
+            >
               <span>{connNotice.text}</span>
-              <button className="btn btn-sm btn-ghost" onClick={() => setConnNotice(null)}>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => setConnNotice(null)}
+              >
                 关闭
               </button>
             </div>
@@ -852,14 +1195,16 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
               style={{
                 padding: '12px 16px',
                 borderBottom: '1px solid var(--border)',
+                background: 'var(--bg-subtle)',
                 flexWrap: 'wrap',
                 gap: 10,
               }}
             >
               <div className="row-wrap" style={{ gap: 8 }}>
-                <div style={{ position: 'relative', width: 230 }}>
+                <div style={{ position: 'relative', width: 238 }}>
                   <Search
                     size={14}
+                    aria-hidden="true"
                     style={{
                       position: 'absolute',
                       left: 10,
@@ -870,25 +1215,51 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                   />
                   <input
                     className="input"
-                    style={{ height: 32, paddingLeft: 30, paddingRight: 10, fontSize: 12.5 }}
+                    style={{
+                      height: 32,
+                      paddingLeft: 30,
+                      paddingRight: connFilter ? 28 : 10,
+                      fontSize: 12.5,
+                      background: 'var(--bg-card)',
+                    }}
                     value={connFilter}
                     onChange={(e) => setConnFilter(e.target.value)}
                     placeholder="过滤进程名、PID、端口或 IP..."
                   />
+                  {connFilter && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-icon"
+                      aria-label="清空连接过滤词"
+                      title="清空过滤"
+                      onClick={() => setConnFilter('')}
+                      style={{
+                        position: 'absolute',
+                        right: 2,
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        width: 24,
+                        height: 24,
+                      }}
+                    >
+                      <X size={13} aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
 
                 <div className="pill-tabs">
                   {(
                     [
                       ['all', '全部'],
-                      ['listen', '监听 LISTEN'],
-                      ['established', '已建立 ESTABLISHED'],
+                      ['listen', 'LISTEN'],
+                      ['established', 'ESTABLISHED'],
                       ['tcp', 'TCP'],
                       ['udp', 'UDP'],
                     ] as Array<[ConnFilterMode, string]>
                   ).map(([mode, label]) => (
                     <button
                       key={mode}
+                      type="button"
                       className={`pill-tab ${connMode === mode ? 'active' : ''}`}
                       onClick={() => setConnMode(mode)}
                     >
@@ -899,16 +1270,20 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
               </div>
 
               <div className="row" style={{ gap: 8 }}>
-                <span className="muted" style={{ fontSize: 12 }}>
+                <span
+                  className="muted"
+                  style={{ fontSize: 12, fontVariantNumeric: 'tabular-nums' }}
+                >
                   匹配 {filteredConnections.length} 条
                 </span>
                 <button
+                  type="button"
                   className="btn btn-sm"
                   onClick={handleExportCsv}
                   disabled={filteredConnections.length === 0}
                   title="将当前筛选结果导出为 CSV"
                 >
-                  <Download size={13} />
+                  <Download size={13} aria-hidden="true" />
                   导出 CSV
                 </button>
               </div>
@@ -918,12 +1293,12 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
               <table className="list-table">
                 <thead>
                   <tr>
-                    <th style={{ minWidth: 165 }}>进程 / PID</th>
-                    <th style={{ width: 72 }}>协议</th>
+                    <th style={{ minWidth: 168 }}>进程 / PID</th>
+                    <th style={{ width: 82 }}>协议</th>
                     <th>本地地址:端口</th>
                     <th>远程地址:端口</th>
-                    <th style={{ width: 120 }}>状态</th>
-                    <th style={{ width: 112, textAlign: 'right' }}>操作</th>
+                    <th style={{ width: 132 }}>状态</th>
+                    <th style={{ width: 116, textAlign: 'right' }}>操作</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -931,9 +1306,10 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                     const localText = formatEndpoint(conn.localAddress, conn.localPort);
                     const remoteText = formatEndpoint(conn.remoteAddress, conn.remotePort);
                     const canKill = conn.pid !== null && !conn.protected;
+                    const stateVis = getStateVisual(conn.state, conn.protocol);
                     return (
                       <tr key={conn.id}>
-                        <td style={{ maxWidth: 210 }}>
+                        <td style={{ maxWidth: 220 }}>
                           <div className="row" style={{ gap: 6 }}>
                             <strong className="truncate" title={conn.processName}>
                               {conn.processName}
@@ -943,27 +1319,44 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                                 className="badge badge-neutral"
                                 title="系统关键进程受安全保护"
                               >
-                                <Shield size={10} /> 系统
+                                <Lock size={10} aria-hidden="true" /> 系统
                               </span>
                             )}
                           </div>
-                          <div className="mono muted">
+                          <div
+                            className="mono muted"
+                            style={{ fontVariantNumeric: 'tabular-nums' }}
+                          >
                             PID {conn.pid !== null ? conn.pid : '-'}
                           </div>
                         </td>
                         <td>
                           <span
                             className={`badge ${
-                              conn.protocol === 'TCP' ? 'badge-info' : 'badge-neutral'
+                              conn.protocol === 'TCP' ? 'badge-info' : 'badge-moderate'
                             }`}
                           >
+                            <span
+                              aria-hidden="true"
+                              style={{
+                                width: 6,
+                                height: 6,
+                                borderRadius: '50%',
+                                background:
+                                  conn.protocol === 'TCP'
+                                    ? 'var(--accent)'
+                                    : 'var(--warning)',
+                              }}
+                            />
                             {conn.protocol}
                           </span>
                         </td>
                         <td>
                           <button
+                            type="button"
                             className="net-copy-chip mono"
-                            onClick={() => void handleCopy(localText)}
+                            style={{ fontVariantNumeric: 'tabular-nums' }}
+                            onClick={() => void handleCopy(localText, '本地端点')}
                             title="点击复制本地端点"
                           >
                             {localText}
@@ -972,8 +1365,10 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                         <td className="mono muted">
                           {remoteText !== '*' ? (
                             <button
+                              type="button"
                               className="net-copy-chip mono"
-                              onClick={() => void handleCopy(remoteText)}
+                              style={{ fontVariantNumeric: 'tabular-nums' }}
+                              onClick={() => void handleCopy(remoteText, '远程端点')}
                               title="点击复制远程端点"
                             >
                               {remoteText}
@@ -983,13 +1378,23 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                           )}
                         </td>
                         <td>
-                          <span className={`badge ${getStateBadgeClass(conn.state, conn.protocol)}`}>
+                          <span className={`badge ${stateVis.badgeClass}`}>
+                            <span
+                              aria-hidden="true"
+                              style={{
+                                width: 6,
+                                height: 6,
+                                borderRadius: '50%',
+                                background: stateVis.dotColor,
+                              }}
+                            />
                             {conn.state}
                           </span>
                         </td>
                         <td style={{ textAlign: 'right' }}>
                           {canKill ? (
                             <button
+                              type="button"
                               className="btn btn-sm btn-ghost"
                               style={{ color: 'var(--danger)' }}
                               title="结束该进程以释放占用端口"
@@ -1002,11 +1407,20 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                                 })
                               }
                             >
-                              <XCircle size={13} />
+                              <XCircle size={13} aria-hidden="true" />
                               释放端口
                             </button>
                           ) : (
-                            <span className="muted" style={{ fontSize: 11.5 }}>
+                            <span
+                              className="row muted"
+                              style={{
+                                fontSize: 11.5,
+                                justifyContent: 'flex-end',
+                                gap: 4,
+                              }}
+                              title="受保护的系统关键进程，不允许直接结束"
+                            >
+                              <Lock size={12} aria-hidden="true" />
                               受保护
                             </span>
                           )}
@@ -1017,7 +1431,11 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
 
                   {filteredConnections.length === 0 && (
                     <tr>
-                      <td colSpan={6} style={{ textAlign: 'center', padding: 36 }} className="muted">
+                      <td
+                        colSpan={6}
+                        style={{ textAlign: 'center', padding: 36 }}
+                        className="muted"
+                      >
                         {connLoading
                           ? '正在抓取当前网络连接与端口...'
                           : '没有符合当前筛选条件的连接记录'}
@@ -1037,8 +1455,10 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                 }}
               >
                 <button
+                  type="button"
                   className="btn btn-sm btn-ghost"
                   onClick={() => setShowAllConns((v) => !v)}
+                  style={{ fontVariantNumeric: 'tabular-nums' }}
                 >
                   {showAllConns
                     ? '收起列表（仅显示前 120 条）'
@@ -1056,15 +1476,30 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
           {/* Tool 1: Ping */}
           <div className="card stack-sm">
             <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
-              <div className="card-title">
-                <Radio size={17} color="var(--accent)" />
-                Ping 延迟与丢包测试
+              <div className="row" style={{ gap: 10 }}>
+                <div
+                  aria-hidden="true"
+                  style={{
+                    width: 32,
+                    height: 32,
+                    borderRadius: 8,
+                    background: 'var(--accent-soft)',
+                    color: 'var(--accent)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Radio size={16} />
+                </div>
+                <div className="card-title">Ping 延迟与丢包测试</div>
               </div>
               <div className="row-wrap" style={{ gap: 6 }}>
                 {['github.com', '1.1.1.1', '223.5.5.5', 'localhost'].map((preset) => (
                   <button
                     key={preset}
-                    className="btn btn-sm btn-ghost mono"
+                    type="button"
+                    className="btn btn-sm mono"
                     onClick={() => void handleRunPing(preset)}
                     disabled={pingLoading}
                   >
@@ -1084,7 +1519,8 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
               />
               <select
                 className="select"
-                style={{ width: 112, flexShrink: 0 }}
+                aria-label="Ping 发包次数"
+                style={{ width: 108, flexShrink: 0 }}
                 value={pingCount}
                 onChange={(e) => setPingCount(Number(e.target.value))}
               >
@@ -1093,11 +1529,12 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                 <option value={6}>6 次</option>
               </select>
               <button
+                type="button"
                 className="btn btn-primary"
                 onClick={() => void handleRunPing()}
                 disabled={pingLoading}
               >
-                <Activity size={14} className={pingLoading ? 'spin' : ''} />
+                <Activity size={14} className={pingLoading ? 'spin' : ''} aria-hidden="true" />
                 {pingLoading ? '测试中...' : '开始 Ping'}
               </button>
             </div>
@@ -1110,28 +1547,38 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
 
             {pingResult && (
               <div className="stack-sm">
-                <div className="grid-4">
+                <div className="grid-4" style={{ fontVariantNumeric: 'tabular-nums' }}>
                   <div className="net-kpi-box">
-                    <div className="muted" style={{ fontSize: 11.5 }}>连通状态</div>
-                    <div style={{ marginTop: 4 }}>
-                      <span className={`badge ${pingResult.reachable ? 'badge-safe' : 'badge-caution'}`}>
+                    <div className="muted" style={{ fontSize: 11.5 }}>
+                      连通状态
+                    </div>
+                    <div style={{ marginTop: 5 }}>
+                      <span
+                        className={`badge ${
+                          pingResult.reachable ? 'badge-safe' : 'badge-caution'
+                        }`}
+                      >
                         {pingResult.reachable ? '可达' : '不可达'}
                       </span>
                     </div>
                   </div>
                   <div className="net-kpi-box">
-                    <div className="muted" style={{ fontSize: 11.5 }}>发包 / 收包</div>
-                    <div className="mono" style={{ fontSize: 15, fontWeight: 700, marginTop: 4 }}>
+                    <div className="muted" style={{ fontSize: 11.5 }}>
+                      发包 / 收包
+                    </div>
+                    <div className="mono" style={{ fontSize: 16, fontWeight: 750, marginTop: 4 }}>
                       {pingResult.transmitted} / {pingResult.received}
                     </div>
                   </div>
                   <div className="net-kpi-box">
-                    <div className="muted" style={{ fontSize: 11.5 }}>丢包率</div>
+                    <div className="muted" style={{ fontSize: 11.5 }}>
+                      丢包率
+                    </div>
                     <div
                       className="mono"
                       style={{
-                        fontSize: 15,
-                        fontWeight: 700,
+                        fontSize: 16,
+                        fontWeight: 750,
                         marginTop: 4,
                         color:
                           pingResult.lossPercent === 0
@@ -1145,34 +1592,76 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                     </div>
                   </div>
                   <div className="net-kpi-box">
-                    <div className="muted" style={{ fontSize: 11.5 }}>最小 / 平均 / 最大延迟</div>
-                    <div className="mono" style={{ fontSize: 13.5, fontWeight: 700, marginTop: 4 }}>
+                    <div className="muted" style={{ fontSize: 11.5 }}>
+                      最小 / 平均 / 最大延迟
+                    </div>
+                    <div className="mono" style={{ fontSize: 13.5, fontWeight: 750, marginTop: 5 }}>
                       {pingResult.avgMs !== null
-                        ? `${pingResult.minMs ?? '-'} / ${pingResult.avgMs} / ${pingResult.maxMs ?? '-'} ms`
+                        ? `${pingResult.minMs ?? '-'} / ${pingResult.avgMs} / ${
+                            pingResult.maxMs ?? '-'
+                          } ms`
                         : '无响应'}
                     </div>
                   </div>
                 </div>
 
-                <div>
-                  <div className="row-between" style={{ marginBottom: 6 }}>
+                {/* Dark-Surface Studio Terminal Block */}
+                <div
+                  style={{
+                    borderRadius: 12,
+                    overflow: 'hidden',
+                    border: '1px solid var(--border-strong)',
+                    background: '#0b1120',
+                  }}
+                >
+                  <div
+                    className="row-between"
+                    style={{
+                      padding: '8px 12px',
+                      background: '#111827',
+                      borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+                    }}
+                  >
                     <button
+                      type="button"
                       className="btn btn-sm btn-ghost"
+                      style={{ color: '#cbd5e1', height: 26 }}
                       onClick={() => setPingRawOpen((v) => !v)}
                     >
-                      {pingRawOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                      <Terminal size={13} />
-                      原始输出
+                      {pingRawOpen ? (
+                        <ChevronDown size={14} aria-hidden="true" />
+                      ) : (
+                        <ChevronRight size={14} aria-hidden="true" />
+                      )}
+                      <Terminal size={13} aria-hidden="true" />
+                      Ping 原始终端输出
                     </button>
                     <button
-                      className="btn btn-sm btn-ghost"
-                      onClick={() => void handleCopy(pingResult.rawOutput)}
+                      type="button"
+                      className="btn btn-sm"
+                      style={{
+                        height: 26,
+                        background: 'rgba(255, 255, 255, 0.08)',
+                        borderColor: 'rgba(255, 255, 255, 0.14)',
+                        color: '#f8fafc',
+                      }}
+                      onClick={() => void handleCopy(pingResult.rawOutput, 'Ping 终端输出')}
                     >
-                      <Copy size={12} /> 复制输出
+                      <Copy size={12} aria-hidden="true" /> 复制输出
                     </button>
                   </div>
                   {pingRawOpen && (
-                    <pre className="net-terminal-pre">{pingResult.rawOutput}</pre>
+                    <pre
+                      className="net-terminal-pre"
+                      style={{
+                        background: '#0b1120',
+                        color: '#e2e8f0',
+                        border: 'none',
+                        borderRadius: 0,
+                      }}
+                    >
+                      {pingResult.rawOutput}
+                    </pre>
                   )}
                 </div>
               </div>
@@ -1183,9 +1672,23 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
           <div className="grid-2">
             {/* TCP Port Probe */}
             <div className="card stack-sm">
-              <div className="card-title">
-                <Plug size={17} color="#0ea5e9" />
-                TCP 端口连通探测
+              <div className="row" style={{ gap: 10 }}>
+                <div
+                  aria-hidden="true"
+                  style={{
+                    width: 32,
+                    height: 32,
+                    borderRadius: 8,
+                    background: 'var(--accent-soft)',
+                    color: 'var(--accent)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Plug size={16} />
+                </div>
+                <div className="card-title">TCP 端口连通探测</div>
               </div>
 
               <div className="row-wrap" style={{ gap: 6 }}>
@@ -1196,7 +1699,8 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                 ].map((preset) => (
                   <button
                     key={preset.label}
-                    className="btn btn-sm btn-ghost mono"
+                    type="button"
+                    className="btn btn-sm mono"
                     onClick={() => void handleRunTcp(preset.host, preset.port)}
                     disabled={tcpLoading}
                   >
@@ -1215,7 +1719,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                 />
                 <input
                   className="input mono"
-                  style={{ width: 96, flexShrink: 0 }}
+                  style={{ width: 92, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}
                   type="number"
                   min={1}
                   max={65535}
@@ -1225,6 +1729,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                   placeholder="端口"
                 />
                 <button
+                  type="button"
                   className="btn btn-primary"
                   onClick={() => void handleRunTcp()}
                   disabled={tcpLoading}
@@ -1240,13 +1745,13 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
               )}
 
               {tcpResult && (
-                <div className="net-probe-card stack-sm">
+                <div className="net-probe-card stack-sm" style={{ background: 'var(--bg-app)' }}>
                   <div className="row-between">
                     <div className="row" style={{ gap: 8 }}>
                       {tcpResult.reachable ? (
-                        <CheckCircle2 size={17} color="var(--success)" />
+                        <CheckCircle2 size={17} color="var(--success)" aria-hidden="true" />
                       ) : (
-                        <XCircle size={17} color="var(--danger)" />
+                        <XCircle size={17} color="var(--danger)" aria-hidden="true" />
                       )}
                       <strong className="mono">
                         {tcpResult.host}:{tcpResult.port}
@@ -1257,6 +1762,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                         tcpResult.reachable,
                         tcpResult.latencyMs
                       )}`}
+                      style={{ fontVariantNumeric: 'tabular-nums' }}
                     >
                       {tcpResult.reachable && tcpResult.latencyMs !== null
                         ? `端口开放 · ${tcpResult.latencyMs} ms`
@@ -1280,16 +1786,31 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
 
             {/* DNS Lookup */}
             <div className="card stack-sm">
-              <div className="card-title">
-                <Globe size={17} color="#10b981" />
-                DNS 记录解析
+              <div className="row" style={{ gap: 10 }}>
+                <div
+                  aria-hidden="true"
+                  style={{
+                    width: 32,
+                    height: 32,
+                    borderRadius: 8,
+                    background: 'var(--success-soft)',
+                    color: 'var(--success)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Globe size={16} />
+                </div>
+                <div className="card-title">DNS 记录解析</div>
               </div>
 
               <div className="row-wrap" style={{ gap: 6 }}>
                 {['github.com', 'www.baidu.com', 'cloudflare.com'].map((preset) => (
                   <button
                     key={preset}
-                    className="btn btn-sm btn-ghost mono"
+                    type="button"
+                    className="btn btn-sm mono"
                     onClick={() => void handleRunDns(preset)}
                     disabled={dnsLoading}
                   >
@@ -1308,7 +1829,8 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                 />
                 <select
                   className="select mono"
-                  style={{ width: 98, flexShrink: 0 }}
+                  aria-label="DNS 记录类型"
+                  style={{ width: 96, flexShrink: 0 }}
                   value={dnsType}
                   onChange={(e) => setDnsType(e.target.value as DnsRecordType)}
                 >
@@ -1319,6 +1841,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                   ))}
                 </select>
                 <button
+                  type="button"
                   className="btn btn-primary"
                   onClick={() => void handleRunDns()}
                   disabled={dnsLoading}
@@ -1334,13 +1857,16 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
               )}
 
               {dnsResult && (
-                <div className="net-probe-card stack-sm">
+                <div className="net-probe-card stack-sm" style={{ background: 'var(--bg-app)' }}>
                   <div className="row-between">
                     <div className="row" style={{ gap: 6 }}>
                       <span className="badge badge-info">{dnsResult.recordType}</span>
                       <strong className="mono">{dnsResult.host}</strong>
                     </div>
-                    <span className="muted mono" style={{ fontSize: 11.5 }}>
+                    <span
+                      className="muted mono"
+                      style={{ fontSize: 11.5, fontVariantNumeric: 'tabular-nums' }}
+                    >
                       耗时 {dnsResult.elapsedMs} ms
                     </span>
                   </div>
@@ -1357,11 +1883,13 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                             {rec}
                           </span>
                           <button
+                            type="button"
                             className="btn btn-sm btn-ghost btn-icon"
+                            aria-label={`复制 DNS 记录 ${rec}`}
                             title="复制记录"
-                            onClick={() => void handleCopy(rec)}
+                            onClick={() => void handleCopy(rec, 'DNS 记录')}
                           >
-                            <Copy size={12} />
+                            <Copy size={12} aria-hidden="true" />
                           </button>
                         </div>
                       ))}
@@ -1380,73 +1908,124 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
 
       {/* Terminate Process to Release Port Modal */}
       {pendingKill && (
-        <div className="modal-backdrop" onClick={() => !killing && setPendingKill(null)}>
-          <div className="modal-panel stack-md" onClick={(e) => e.stopPropagation()}>
-            <div className="row-between">
-              <div className="row">
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="kill-port-title"
+          onClick={() => !killing && setPendingKill(null)}
+          style={{
+            background: 'rgba(7, 10, 18, 0.62)',
+            backdropFilter: 'blur(8px)',
+          }}
+        >
+          <div
+            className="modal-panel stack-md"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              padding: 24,
+              borderRadius: 18,
+              border: '1px solid var(--danger)',
+            }}
+          >
+            <div className="row-between" style={{ alignItems: 'flex-start' }}>
+              <div className="row" style={{ gap: 14 }}>
                 <div
+                  aria-hidden="true"
                   style={{
-                    width: 36,
-                    height: 36,
-                    borderRadius: 10,
+                    width: 44,
+                    height: 44,
+                    borderRadius: '50%',
                     background: 'var(--danger-soft)',
                     color: 'var(--danger)',
+                    boxShadow: '0 0 0 5px var(--danger-soft)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
+                    flexShrink: 0,
                   }}
                 >
-                  <AlertTriangle size={20} />
+                  <AlertTriangle size={21} />
                 </div>
                 <div>
-                  <div style={{ fontWeight: 700, fontSize: 15 }}>确认结束进程并释放端口</div>
-                  <div className="muted" style={{ fontSize: 12 }}>
-                    {pendingKill.processName} · PID {pendingKill.pid} · {pendingKill.protocol} 端口{' '}
-                    {pendingKill.localPort}
+                  <h3
+                    id="kill-port-title"
+                    style={{ fontWeight: 700, fontSize: 16, margin: 0 }}
+                  >
+                    确认结束进程并释放端口
+                  </h3>
+                  <div
+                    className="muted mono"
+                    style={{ fontSize: 12, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}
+                  >
+                    {pendingKill.processName} · PID {pendingKill.pid} · {pendingKill.protocol}{' '}
+                    :{pendingKill.localPort}
                   </div>
                 </div>
               </div>
               <button
+                type="button"
                 className="btn btn-ghost btn-icon"
+                aria-label="关闭窗口"
+                title="关闭 (Esc)"
                 onClick={() => setPendingKill(null)}
                 disabled={killing}
               >
-                <X size={16} />
+                <X size={16} aria-hidden="true" />
               </button>
             </div>
 
-            <div className="banner banner-warning">
-              <span>结束进程会立即中断该程序的网络连接并释放占用端口，请确认已保存相关工作。</span>
+            <div className="banner banner-warning" style={{ fontSize: 12.5 }}>
+              <span>
+                结束进程会立即中断该程序的网络连接并释放占用端口，请确认已保存相关工作。
+              </span>
             </div>
 
             <label
               className="row"
               style={{
                 cursor: 'pointer',
-                fontSize: 13,
-                padding: '8px 10px',
-                borderRadius: 8,
+                fontSize: 12.5,
+                padding: '10px 12px',
+                borderRadius: 10,
                 background: 'var(--bg-subtle)',
+                border: '1px solid var(--border)',
+                gap: 9,
               }}
             >
               <input
                 type="checkbox"
                 checked={forceKill}
                 onChange={(e) => setForceKill(e.target.checked)}
+                style={{ accentColor: 'var(--danger)' }}
               />
               <span>强制结束（SIGKILL / taskkill /F，用于无法正常退出的进程）</span>
             </label>
 
-            <div className="row" style={{ justifyContent: 'flex-end' }}>
-              <button className="btn" onClick={() => setPendingKill(null)} disabled={killing}>
+            <div
+              className="row"
+              style={{
+                justifyContent: 'flex-end',
+                gap: 10,
+                paddingTop: 6,
+                borderTop: '1px solid var(--border)',
+              }}
+            >
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setPendingKill(null)}
+                disabled={killing}
+              >
                 取消
               </button>
               <button
+                type="button"
                 className="btn btn-danger"
                 onClick={() => void handleConfirmKill()}
                 disabled={killing}
               >
-                <XCircle size={15} />
+                <XCircle size={15} aria-hidden="true" />
                 {killing ? '正在结束...' : forceKill ? '确认强制结束' : '确认结束进程'}
               </button>
             </div>
