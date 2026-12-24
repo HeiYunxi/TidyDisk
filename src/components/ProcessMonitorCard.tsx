@@ -25,6 +25,16 @@ interface PendingKillTarget {
   memoryBytes: number;
 }
 
+function getAppInitials(name: string): string {
+  const cleaned = name.trim();
+  if (!cleaned) return '?';
+  const parts = cleaned.split(/[\s._-]+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.slice(0, 2);
+  }
+  return cleaned.slice(0, 2);
+}
+
 export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTerminated }) => {
   const [snapshot, setSnapshot] = useState<ProcessSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
@@ -154,12 +164,12 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
   };
 
   return (
-    <div className="card stack-sm" style={{ padding: 0, overflow: 'hidden' }}>
+    <section className="card" style={{ padding: 0, overflow: 'hidden' }}>
       {/* Card Header */}
       <div
         className="row-between"
         style={{
-          padding: '14px 18px',
+          padding: '15px 18px',
           borderBottom: '1px solid var(--border)',
           flexWrap: 'wrap',
           gap: 10,
@@ -167,18 +177,20 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
       >
         <div className="row" style={{ gap: 10 }}>
           <div className="card-title">
-            <Activity size={17} color="#0ea5e9" />
-            正在运行的程序与进程
+            <span className="icon-well icon-well-sm icon-well-cyan">
+              <Activity size={15} />
+            </span>
+            <span>正在运行的程序与进程</span>
           </div>
           {snapshot && (
-            <span className="badge badge-neutral">
+            <span className="badge badge-neutral tabular-nums">
               {snapshot.totalApps} 个应用 · {snapshot.totalProcesses} 个进程
             </span>
           )}
         </div>
 
         <div className="row-wrap" style={{ gap: 8 }}>
-          <div style={{ position: 'relative', width: 190 }}>
+          <div style={{ position: 'relative', width: 204 }}>
             <Search
               size={14}
               style={{
@@ -187,25 +199,61 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
                 top: '50%',
                 transform: 'translateY(-50%)',
                 color: 'var(--text-muted)',
+                pointerEvents: 'none',
               }}
             />
             <input
               className="input"
-              style={{ height: 30, paddingLeft: 30, paddingRight: 8, fontSize: 12.5 }}
+              style={{
+                height: 30,
+                paddingLeft: 30,
+                paddingRight: filter ? 26 : 10,
+                fontSize: 12.5,
+              }}
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
               placeholder="过滤程序名或 PID..."
+              aria-label="过滤程序名或 PID"
             />
+            {filter && (
+              <button
+                type="button"
+                aria-label="清空过滤条件"
+                onClick={() => setFilter('')}
+                style={{
+                  position: 'absolute',
+                  right: 6,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  border: 'none',
+                  background: 'transparent',
+                  color: 'var(--text-muted)',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: 2,
+                }}
+              >
+                <X size={13} />
+              </button>
+            )}
           </div>
 
-          <div className="pill-tabs">
+          <div className="pill-tabs" role="tablist" aria-label="进程视图模式">
             <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'apps'}
               className={`pill-tab ${viewMode === 'apps' ? 'active' : ''}`}
               onClick={() => setViewMode('apps')}
             >
               按应用汇总
             </button>
             <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'processes'}
               className={`pill-tab ${viewMode === 'processes' ? 'active' : ''}`}
               onClick={() => setViewMode('processes')}
             >
@@ -213,14 +261,20 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
             </button>
           </div>
 
-          <div className="pill-tabs">
+          <div className="pill-tabs" role="tablist" aria-label="进程排序方式">
             <button
+              type="button"
+              role="tab"
+              aria-selected={sortBy === 'memory'}
               className={`pill-tab ${sortBy === 'memory' ? 'active' : ''}`}
               onClick={() => setSortBy('memory')}
             >
               按内存
             </button>
             <button
+              type="button"
+              role="tab"
+              aria-selected={sortBy === 'cpu'}
               className={`pill-tab ${sortBy === 'cpu' ? 'active' : ''}`}
               onClick={() => setSortBy('cpu')}
             >
@@ -229,17 +283,24 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
           </div>
 
           <button
+            type="button"
             className="btn btn-sm"
             title={paused ? '恢复每 3.5 秒自动刷新' : '暂停自动刷新便于查看'}
             onClick={() => setPaused((p) => !p)}
           >
-            {paused ? <Play size={13} /> : <Pause size={13} />}
-            {paused ? '已暂停' : '实时'}
+            <span
+              className={`status-dot ${paused ? 'status-dot-muted' : 'status-dot-live'}`}
+              style={{ width: 6, height: 6 }}
+            />
+            {paused ? <Play size={12} /> : <Pause size={12} />}
+            <span>{paused ? '已暂停' : '实时'}</span>
           </button>
 
           <button
+            type="button"
             className="btn btn-sm btn-icon"
             title="立即刷新"
+            aria-label="立即刷新进程列表"
             onClick={() => void refresh()}
             disabled={loading}
           >
@@ -249,10 +310,10 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
       </div>
 
       {notice && (
-        <div style={{ padding: '10px 16px 0' }}>
+        <div style={{ padding: '12px 18px 0' }}>
           <div className={`banner ${notice.type === 'success' ? 'banner-success' : 'banner-warning'}`}>
             <span>{notice.text}</span>
-            <button className="btn btn-sm btn-ghost" onClick={() => setNotice(null)}>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setNotice(null)}>
               关闭
             </button>
           </div>
@@ -266,9 +327,9 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
             <thead>
               <tr>
                 <th>应用程序</th>
-                <th style={{ width: 90, textAlign: 'right' }}>进程数</th>
-                <th style={{ width: 100, textAlign: 'right' }}>CPU 占用</th>
-                <th style={{ width: 210 }}>内存占用</th>
+                <th style={{ width: 84, textAlign: 'right' }}>进程数</th>
+                <th style={{ width: 128, textAlign: 'right' }}>CPU 占用</th>
+                <th style={{ width: 220 }}>内存占用</th>
                 <th style={{ width: 92, textAlign: 'right' }}>操作</th>
               </tr>
             </thead>
@@ -277,26 +338,37 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
                 const expanded = expandedApps.has(app.appName);
                 const memHigh = app.memoryPercentOfTotal >= 15;
                 const cpuHigh = app.totalCpuPercent >= 50;
+                const cpuBarColor = cpuHigh
+                  ? 'var(--danger)'
+                  : app.totalCpuPercent >= 20
+                  ? 'var(--warning)'
+                  : 'var(--violet)';
                 const killablePids = app.processes.filter((p) => !p.protected).map((p) => p.pid);
 
                 return (
                   <React.Fragment key={app.appName}>
                     <tr>
-                      <td style={{ maxWidth: 320 }}>
+                      <td style={{ maxWidth: 340 }}>
                         <div
                           className="row"
-                          style={{ cursor: app.processCount > 1 ? 'pointer' : 'default', gap: 6 }}
+                          style={{ cursor: app.processCount > 1 ? 'pointer' : 'default', gap: 8 }}
                           onClick={() => app.processCount > 1 && toggleExpand(app.appName)}
                         >
                           {app.processCount > 1 ? (
                             expanded ? (
-                              <ChevronDown size={15} className="muted" />
+                              <ChevronDown size={14} className="muted" />
                             ) : (
-                              <ChevronRight size={15} className="muted" />
+                              <ChevronRight size={14} className="muted" />
                             )
                           ) : (
-                            <span style={{ width: 15, display: 'inline-block' }} />
+                            <span style={{ width: 14, display: 'inline-block' }} />
                           )}
+                          <span
+                            className={`proc-avatar ${app.protected ? 'protected' : ''}`}
+                            aria-hidden="true"
+                          >
+                            {getAppInitials(app.appName)}
+                          </span>
                           <strong className="truncate">{app.appName}</strong>
                           {app.protected && (
                             <span
@@ -311,23 +383,39 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
                       <td className="muted" style={{ textAlign: 'right' }}>
                         {app.processCount}
                       </td>
-                      <td
-                        style={{
-                          textAlign: 'right',
-                          fontWeight: 600,
-                          color: cpuHigh ? 'var(--danger)' : 'var(--text-primary)',
-                        }}
-                      >
-                        {app.totalCpuPercent.toFixed(1)}%
+                      <td>
+                        <div className="proc-cpu-cell">
+                          <div className="proc-mini-bar" aria-hidden="true">
+                            <div
+                              className="proc-mini-fill"
+                              style={{
+                                width: `${Math.min(100, app.totalCpuPercent)}%`,
+                                background: cpuBarColor,
+                              }}
+                            />
+                          </div>
+                          <span
+                            style={{
+                              width: 48,
+                              textAlign: 'right',
+                              fontWeight: 600,
+                              color: cpuHigh ? 'var(--danger)' : 'var(--text-primary)',
+                            }}
+                          >
+                            {app.totalCpuPercent.toFixed(1)}%
+                          </span>
+                        </div>
                       </td>
                       <td>
                         <div className="row" style={{ gap: 8 }}>
-                          <div className="progress-track" style={{ height: 7, flex: 1 }}>
+                          <div className="progress-track" style={{ height: 6, flex: 1 }}>
                             <div
                               className="progress-fill"
                               style={{
                                 width: `${Math.min(100, app.memoryPercentOfTotal * 2.5)}%`,
-                                background: memHigh ? 'var(--warning)' : 'var(--accent)',
+                                background: memHigh
+                                  ? 'linear-gradient(90deg, #f59e0b, #d97706)'
+                                  : 'linear-gradient(90deg, #4f46e5, #7c3aed)',
                               }}
                             />
                           </div>
@@ -346,8 +434,8 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
                       <td style={{ textAlign: 'right' }}>
                         {killablePids.length > 0 && !app.protected ? (
                           <button
-                            className="btn btn-sm btn-ghost"
-                            style={{ color: 'var(--danger)' }}
+                            type="button"
+                            className="btn btn-sm btn-ghost proc-kill-btn"
                             onClick={() =>
                               setPendingKill({
                                 label: app.appName,
@@ -357,7 +445,7 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
                             }
                           >
                             <XCircle size={13} />
-                            结束
+                            <span>结束</span>
                           </button>
                         ) : (
                           <span className="muted" style={{ fontSize: 11.5 }}>
@@ -373,7 +461,7 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
                           key={sub.pid}
                           style={{ background: 'var(--bg-app)', fontSize: 12 }}
                         >
-                          <td style={{ paddingLeft: 40, maxWidth: 320 }}>
+                          <td style={{ paddingLeft: 56, maxWidth: 340 }}>
                             <div className="truncate">{sub.name}</div>
                             <div className="mono muted truncate">PID {sub.pid}</div>
                           </td>
@@ -381,14 +469,14 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
                             子进程
                           </td>
                           <td style={{ textAlign: 'right' }}>{sub.cpuPercent.toFixed(1)}%</td>
-                          <td style={{ textAlign: 'right', paddingRight: 12 }}>
+                          <td style={{ textAlign: 'right', paddingRight: 14 }}>
                             {formatBytes(sub.memoryBytes)}
                           </td>
                           <td style={{ textAlign: 'right' }}>
                             {!sub.protected ? (
                               <button
-                                className="btn btn-sm btn-ghost"
-                                style={{ color: 'var(--danger)' }}
+                                type="button"
+                                className="btn btn-sm btn-ghost proc-kill-btn"
                                 onClick={() =>
                                   setPendingKill({
                                     label: `${sub.name} (PID ${sub.pid})`,
@@ -419,11 +507,11 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
           <table className="list-table">
             <thead>
               <tr>
-                <th style={{ width: 78 }}>PID</th>
+                <th style={{ width: 82 }}>PID</th>
                 <th>进程名称与路径</th>
-                <th style={{ width: 90, textAlign: 'right' }}>CPU</th>
-                <th style={{ width: 105, textAlign: 'right' }}>内存</th>
-                <th style={{ width: 84, textAlign: 'right' }}>操作</th>
+                <th style={{ width: 118, textAlign: 'right' }}>CPU</th>
+                <th style={{ width: 108, textAlign: 'right' }}>内存</th>
+                <th style={{ width: 86, textAlign: 'right' }}>操作</th>
               </tr>
             </thead>
             <tbody>
@@ -433,14 +521,25 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
                   <td style={{ maxWidth: 380 }}>
                     <div className="row" style={{ gap: 6 }}>
                       <strong className="truncate">{proc.name}</strong>
-                      {proc.protected && (
-                        <span className="badge badge-neutral">系统</span>
-                      )}
+                      {proc.protected && <span className="badge badge-neutral">系统</span>}
                     </div>
                     <div className="mono muted truncate">{proc.command}</div>
                   </td>
-                  <td style={{ textAlign: 'right', fontWeight: 600 }}>
-                    {proc.cpuPercent.toFixed(1)}%
+                  <td>
+                    <div className="proc-cpu-cell">
+                      <div className="proc-mini-bar" aria-hidden="true">
+                        <div
+                          className="proc-mini-fill"
+                          style={{
+                            width: `${Math.min(100, proc.cpuPercent)}%`,
+                            background: proc.cpuPercent >= 50 ? 'var(--danger)' : 'var(--violet)',
+                          }}
+                        />
+                      </div>
+                      <span style={{ width: 46, textAlign: 'right', fontWeight: 600 }}>
+                        {proc.cpuPercent.toFixed(1)}%
+                      </span>
+                    </div>
                   </td>
                   <td style={{ textAlign: 'right', fontWeight: 650 }}>
                     {formatBytes(proc.memoryBytes)}
@@ -448,8 +547,8 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
                   <td style={{ textAlign: 'right' }}>
                     {!proc.protected ? (
                       <button
-                        className="btn btn-sm btn-ghost"
-                        style={{ color: 'var(--danger)' }}
+                        type="button"
+                        className="btn btn-sm btn-ghost proc-kill-btn"
                         onClick={() =>
                           setPendingKill({
                             label: `${proc.name} (PID ${proc.pid})`,
@@ -483,7 +582,11 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
             textAlign: 'center',
           }}
         >
-          <button className="btn btn-sm btn-ghost" onClick={() => setShowAll((s) => !s)}>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            onClick={() => setShowAll((s) => !s)}
+          >
             {showAll
               ? '收起列表（仅显示前排高占用项）'
               : `展开查看更多（共 ${
@@ -495,34 +598,33 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
 
       {/* Terminate Confirmation Modal */}
       {pendingKill && (
-        <div className="modal-backdrop" onClick={() => !killing && setPendingKill(null)}>
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="proc-kill-title"
+          onClick={() => !killing && setPendingKill(null)}
+        >
           <div className="modal-panel stack-md" onClick={(e) => e.stopPropagation()}>
             <div className="row-between">
-              <div className="row">
-                <div
-                  style={{
-                    width: 36,
-                    height: 36,
-                    borderRadius: 10,
-                    background: 'var(--danger-soft)',
-                    color: 'var(--danger)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <AlertTriangle size={20} />
+              <div className="row" style={{ gap: 12 }}>
+                <div className="icon-well icon-well-danger">
+                  <AlertTriangle size={19} />
                 </div>
                 <div>
-                  <div style={{ fontWeight: 700, fontSize: 15 }}>确认结束正在运行的程序</div>
-                  <div className="muted" style={{ fontSize: 12 }}>
+                  <div id="proc-kill-title" style={{ fontWeight: 700, fontSize: 15 }}>
+                    确认结束正在运行的程序
+                  </div>
+                  <div className="muted tabular-nums" style={{ fontSize: 12, marginTop: 2 }}>
                     {pendingKill.label} · {pendingKill.pids.length} 个进程 · 占用{' '}
                     {formatBytes(pendingKill.memoryBytes)}
                   </div>
                 </div>
               </div>
               <button
+                type="button"
                 className="btn btn-ghost btn-icon"
+                aria-label="关闭弹窗"
                 onClick={() => setPendingKill(null)}
                 disabled={killing}
               >
@@ -539,9 +641,10 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
               style={{
                 cursor: 'pointer',
                 fontSize: 13,
-                padding: '8px 10px',
-                borderRadius: 8,
+                padding: '9px 12px',
+                borderRadius: 9,
                 background: 'var(--bg-subtle)',
+                border: '1px solid var(--border)',
               }}
             >
               <input
@@ -553,21 +656,29 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
             </label>
 
             <div className="row" style={{ justifyContent: 'flex-end' }}>
-              <button className="btn" onClick={() => setPendingKill(null)} disabled={killing}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setPendingKill(null)}
+                disabled={killing}
+              >
                 取消
               </button>
               <button
+                type="button"
                 className="btn btn-danger"
                 onClick={() => void handleConfirmKill()}
                 disabled={killing}
               >
                 <XCircle size={15} />
-                {killing ? '正在结束...' : forceKill ? '确认强制结束' : '确认结束进程'}
+                <span>
+                  {killing ? '正在结束...' : forceKill ? '确认强制结束' : '确认结束进程'}
+                </span>
               </button>
             </div>
           </div>
         </div>
       )}
-    </div>
+    </section>
   );
 };

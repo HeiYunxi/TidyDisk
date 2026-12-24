@@ -16,10 +16,10 @@ const MOOD_COLORS: Record<
   { ring: string; bodyFrom: string; bodyTo: string; glow: string }
 > = {
   calm: {
-    ring: '#38bdf8',
-    bodyFrom: '#3b82f6',
-    bodyTo: '#6366f1',
-    glow: 'rgba(56, 189, 248, 0.35)',
+    ring: '#818cf8',
+    bodyFrom: '#4f46e5',
+    bodyTo: '#7c3aed',
+    glow: 'rgba(79, 70, 229, 0.38)',
   },
   busy: {
     ring: '#f59e0b',
@@ -28,10 +28,10 @@ const MOOD_COLORS: Record<
     glow: 'rgba(245, 158, 11, 0.38)',
   },
   alert: {
-    ring: '#ef4444',
-    bodyFrom: '#ef4444',
+    ring: '#f43f5e',
+    bodyFrom: '#f43f5e',
     bodyTo: '#e11d48',
-    glow: 'rgba(239, 68, 68, 0.45)',
+    glow: 'rgba(225, 29, 72, 0.45)',
   },
 };
 
@@ -40,10 +40,28 @@ export const PetWidget: React.FC = () => {
   const [hovered, setHovered] = useState(false);
   const [poked, setPoked] = useState(false);
   const [speech, setSpeech] = useState<string | null>(null);
-  const [dark, setDark] = useState(false);
+  const [themeMode, setThemeMode] = useState<'light' | 'dark' | 'system'>('light');
+  const [osDark, setOsDark] = useState<boolean>(() => {
+    try {
+      return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+    } catch {
+      return false;
+    }
+  });
   const [skin, setSkin] = useState<PetSkin>('cat');
   const [locked, setLocked] = useState(false);
   const [petOpacity, setPetOpacity] = useState(1);
+
+  const dark = themeMode === 'system' ? osDark : themeMode === 'dark';
+
+  useEffect(() => {
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
+    if (!mq) return;
+    const handleChange = (e: MediaQueryListEvent) => setOsDark(e.matches);
+    setOsDark(mq.matches);
+    mq.addEventListener('change', handleChange);
+    return () => mq.removeEventListener('change', handleChange);
+  }, []);
 
   const pointerDownRef = useRef(false);
   const dragRef = useRef<{
@@ -132,13 +150,13 @@ export const PetWidget: React.FC = () => {
 
     void window.tidyApi.getSettings().then((s) => {
       if (!mounted) return;
-      setDark(s.theme === 'dark');
+      setThemeMode(s.theme || 'light');
       setSkin(s.petSkin || 'cat');
       setLocked(Boolean(s.petLocked));
       setPetOpacity(typeof s.petOpacity === 'number' ? s.petOpacity : 1);
     });
     const unsub = window.tidyApi.onSettingsChanged((s) => {
-      setDark(s.theme === 'dark');
+      setThemeMode(s.theme || 'light');
       setSkin(s.petSkin || 'cat');
       setLocked(Boolean(s.petLocked));
       setPetOpacity(typeof s.petOpacity === 'number' ? s.petOpacity : 1);

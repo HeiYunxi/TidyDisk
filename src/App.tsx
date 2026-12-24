@@ -1,5 +1,20 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Cat, Moon, ShieldAlert, ShieldCheck, Sun } from 'lucide-react';
+import {
+  Activity,
+  Cat,
+  Copy,
+  FolderKanban,
+  HardDrive,
+  Images,
+  Moon,
+  Network,
+  Search,
+  Settings,
+  ShieldAlert,
+  ShieldCheck,
+  Sun,
+  Trash2,
+} from 'lucide-react';
 import type {
   AppSettings,
   DeleteMode,
@@ -17,16 +32,58 @@ import { OrganizerView } from './components/OrganizerView';
 import { NetworkView } from './components/NetworkView';
 import { SettingsView } from './components/SettingsView';
 
-const TAB_TITLES: Record<NavTab, string> = {
-  dashboard: '系统实时监控与概览',
-  search: '快速查找本地文件',
-  media: '画廊（跨目录图片与视频）',
-  cleaner: '可清理文件与构建垃圾扫描',
-  analyzer: '磁盘空间占用与大文件分析',
-  duplicates: '重复文件查重与空目录清理',
-  organizer: '文件智能整理（预览 & 一键撤销）',
-  network: '网络诊断、连接抓取与端口工具',
-  settings: '应用设置与 AI 接口配置',
+interface TabMeta {
+  title: string;
+  subtitle: string;
+  icon: React.ReactNode;
+}
+
+const TAB_META: Record<NavTab, TabMeta> = {
+  dashboard: {
+    title: '系统概览',
+    subtitle: '内存、CPU、运行进程与存储卷实时遥测',
+    icon: <Activity size={16} />,
+  },
+  search: {
+    title: '快速查找',
+    subtitle: '跨目录多关键词与通配符毫秒级检索',
+    icon: <Search size={16} />,
+  },
+  media: {
+    title: '画廊',
+    subtitle: '跨目录图片与视频平铺预览、筛选与批量管理',
+    icon: <Images size={16} />,
+  },
+  cleaner: {
+    title: '智能清理',
+    subtitle: '系统缓存、浏览器残留、构建垃圾与白名单保护',
+    icon: <Trash2 size={16} />,
+  },
+  analyzer: {
+    title: '空间分析',
+    subtitle: '交互式目录占比树状图与超大文件排行',
+    icon: <HardDrive size={16} />,
+  },
+  duplicates: {
+    title: '重复与空目录',
+    subtitle: '三级哈希精准查重，安全保留副本并清理空目录',
+    icon: <Copy size={16} />,
+  },
+  organizer: {
+    title: '文件智能整理',
+    subtitle: '规则与 AI 语义归档，强制预览且支持一键撤销',
+    icon: <FolderKanban size={16} />,
+  },
+  network: {
+    title: '网络诊断',
+    subtitle: '网卡代理探测、连接抓取与 DNS / TCP / Ping 工具',
+    icon: <Network size={16} />,
+  },
+  settings: {
+    title: '设置与 AI',
+    subtitle: '外观主题、安全删除策略、桌面监控宠与 AI 接口',
+    icon: <Settings size={16} />,
+  },
 };
 
 const SIDEBAR_COLLAPSED_KEY = 'tidydisk-sidebar-collapsed';
@@ -71,6 +128,13 @@ export function App() {
   const [quickDirs, setQuickDirs] = useState<QuickDirectory[]>([]);
   const [settings, setSettings] = useState<AppSettings>(FALLBACK_SETTINGS);
   const [analyzerTarget, setAnalyzerTarget] = useState<string>('');
+  const [osDark, setOsDark] = useState<boolean>(() => {
+    try {
+      return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+    } catch {
+      return false;
+    }
+  });
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1';
@@ -78,6 +142,22 @@ export function App() {
       return false;
     }
   });
+
+  useEffect(() => {
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
+    if (!mq) return;
+    const handleChange = (e: MediaQueryListEvent) => setOsDark(e.matches);
+    setOsDark(mq.matches);
+    mq.addEventListener('change', handleChange);
+    return () => mq.removeEventListener('change', handleChange);
+  }, []);
+
+  const effectiveTheme: 'light' | 'dark' =
+    settings.theme === 'system' ? (osDark ? 'dark' : 'light') : settings.theme;
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', effectiveTheme);
+  }, [effectiveTheme]);
 
   useEffect(() => {
     const width = sidebarCollapsed ? '68px' : '236px';
@@ -122,7 +202,7 @@ export function App() {
     void window.tidyApi.getSettings().then(setSettings);
 
     const unsubscribe = window.tidyApi.onNavigate((tab) => {
-      if (tab in TAB_TITLES) {
+      if (tab in TAB_META) {
         selectTab(tab as NavTab);
       }
     });
@@ -147,13 +227,6 @@ export function App() {
     };
   }, [applySnapshot, fetchSnapshot, selectTab]);
 
-  useEffect(() => {
-    document.documentElement.setAttribute(
-      'data-theme',
-      settings.theme === 'dark' ? 'dark' : 'light'
-    );
-  }, [settings.theme]);
-
   const handleSaveSettings = async (next: AppSettings) => {
     const saved = await window.tidyApi.saveSettings(next);
     setSettings(saved);
@@ -164,7 +237,7 @@ export function App() {
   };
 
   const toggleTheme = () => {
-    const nextTheme = settings.theme === 'dark' ? 'light' : 'dark';
+    const nextTheme = effectiveTheme === 'dark' ? 'light' : 'dark';
     void handleSaveSettings({ ...settings, theme: nextTheme });
   };
 
@@ -173,6 +246,14 @@ export function App() {
     setAnalyzerTarget(mount || fallbackHome);
     selectTab('analyzer');
   };
+
+  const currentMeta = TAB_META[activeTab];
+  const themeTooltip =
+    settings.theme === 'system'
+      ? `当前跟随系统（${effectiveTheme === 'dark' ? '深色' : '浅色'}），点击切换主题`
+      : effectiveTheme === 'dark'
+      ? '切换为浅色主题'
+      : '切换为深色主题';
 
   return (
     <div
@@ -190,146 +271,209 @@ export function App() {
 
       <main className="main-area">
         <header className="topbar titlebar-drag">
-          <div className="topbar-title">{TAB_TITLES[activeTab]}</div>
+          <div className="topbar-heading">
+            <span className="topbar-icon-badge" aria-hidden="true">
+              {currentMeta.icon}
+            </span>
+            <div className="topbar-title-group">
+              <h1 className="topbar-title">{currentMeta.title}</h1>
+              <span className="topbar-subtitle">{currentMeta.subtitle}</span>
+            </div>
+          </div>
 
           <div className="topbar-actions no-drag">
+            {activeTab !== 'search' && (
+              <button
+                type="button"
+                className="topbar-search-trigger"
+                title={`快速查找本地文件 (${isMac ? '⌘K' : 'Ctrl+K'})`}
+                aria-label="快速查找本地文件"
+                onClick={() => selectTab('search')}
+              >
+                <Search size={13} />
+                <span>快速查找...</span>
+                <kbd className="topbar-kbd">{isMac ? '⌘K' : 'Ctrl+K'}</kbd>
+              </button>
+            )}
+
             <button
-              className={`btn btn-sm ${settings.showDesktopPet ? 'btn-primary' : ''}`}
+              type="button"
+              className={`topbar-pet-btn ${settings.showDesktopPet ? 'active' : ''}`}
               title="开启/隐藏桌面悬浮监控桌宠"
+              aria-pressed={settings.showDesktopPet}
               onClick={() => void window.tidyApi.toggleDesktopPet()}
             >
               <Cat size={14} />
               <span>{settings.showDesktopPet ? '桌宠监控中' : '开启桌宠'}</span>
+              {settings.showDesktopPet && <span className="status-dot status-dot-live" />}
             </button>
 
-            <span
-              className={`badge ${
-                settings.deleteMode === 'permanent' ? 'badge-caution' : 'badge-safe'
+            <button
+              type="button"
+              className={`topbar-safe-pill ${
+                settings.deleteMode === 'permanent' ? 'caution' : 'safe'
               }`}
               title="点击前往设置修改默认清理安全模式"
-              style={{ cursor: 'pointer' }}
               onClick={() => selectTab('settings')}
             >
+              <span
+                className={`status-dot ${
+                  settings.deleteMode === 'permanent' ? 'status-dot-danger' : ''
+                }`}
+              />
               {settings.deleteMode === 'permanent' ? (
                 <>
-                  <ShieldAlert size={13} /> 彻底删除模式
+                  <ShieldAlert size={13} />
+                  <span>彻底删除模式</span>
                 </>
               ) : (
                 <>
-                  <ShieldCheck size={13} /> 废纸篓安全模式
+                  <ShieldCheck size={13} />
+                  <span>废纸篓安全模式</span>
                 </>
               )}
-            </span>
+            </button>
 
             <button
+              type="button"
               className="btn btn-ghost btn-icon"
-              title="切换深色/明亮主题"
+              title={themeTooltip}
+              aria-label={themeTooltip}
               onClick={toggleTheme}
             >
-              {settings.theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+              {effectiveTheme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
             </button>
           </div>
         </header>
 
         <div className="content-scroll">
-          {visitedTabs.has('dashboard') && (
-            <div style={{ display: activeTab === 'dashboard' ? 'block' : 'none' }}>
-              <DashboardView
-                snapshot={snapshot}
-                cpuHistory={cpuHistory}
-                ramHistory={ramHistory}
-                onRefresh={() => void fetchSnapshot()}
-                onNavigate={selectTab}
-                onAnalyzePath={handleAnalyzeFromDashboard}
-              />
-            </div>
-          )}
+          <div className="page-container">
+            {visitedTabs.has('dashboard') && (
+              <div
+                className={activeTab === 'dashboard' ? 'view-enter' : undefined}
+                style={{ display: activeTab === 'dashboard' ? 'block' : 'none' }}
+              >
+                <DashboardView
+                  snapshot={snapshot}
+                  cpuHistory={cpuHistory}
+                  ramHistory={ramHistory}
+                  onRefresh={() => void fetchSnapshot()}
+                  onNavigate={selectTab}
+                  onAnalyzePath={handleAnalyzeFromDashboard}
+                />
+              </div>
+            )}
 
-          {visitedTabs.has('search') && (
-            <div style={{ display: activeTab === 'search' ? 'block' : 'none' }}>
-              <SearchView
-                quickDirs={quickDirs}
-                deleteMode={settings.deleteMode}
-                onCleaned={() => void fetchSnapshot()}
-              />
-            </div>
-          )}
+            {visitedTabs.has('search') && (
+              <div
+                className={activeTab === 'search' ? 'view-enter' : undefined}
+                style={{ display: activeTab === 'search' ? 'block' : 'none' }}
+              >
+                <SearchView
+                  quickDirs={quickDirs}
+                  deleteMode={settings.deleteMode}
+                  onCleaned={() => void fetchSnapshot()}
+                />
+              </div>
+            )}
 
-          {visitedTabs.has('media') && (
-            <div style={{ display: activeTab === 'media' ? 'block' : 'none' }}>
-              <MediaGalleryView
-                deleteMode={settings.deleteMode}
-                onCleaned={() => void fetchSnapshot()}
-              />
-            </div>
-          )}
+            {visitedTabs.has('media') && (
+              <div
+                className={activeTab === 'media' ? 'view-enter' : undefined}
+                style={{ display: activeTab === 'media' ? 'block' : 'none' }}
+              >
+                <MediaGalleryView
+                  deleteMode={settings.deleteMode}
+                  onCleaned={() => void fetchSnapshot()}
+                />
+              </div>
+            )}
 
-          {visitedTabs.has('cleaner') && (
-            <div style={{ display: activeTab === 'cleaner' ? 'block' : 'none' }}>
-              <CleanerView
-                deleteMode={settings.deleteMode}
-                whitelistPaths={settings.whitelistPaths || []}
-                customRules={settings.customCleanerRules || []}
-                onChangeDeleteMode={handleDeleteModeChange}
-                onUpdateCleanerConfig={(whitelistPaths, customCleanerRules) =>
-                  handleSaveSettings({
-                    ...settings,
-                    whitelistPaths,
-                    customCleanerRules,
-                  })
-                }
-                onCleaned={() => void fetchSnapshot()}
-              />
-            </div>
-          )}
+            {visitedTabs.has('cleaner') && (
+              <div
+                className={activeTab === 'cleaner' ? 'view-enter' : undefined}
+                style={{ display: activeTab === 'cleaner' ? 'block' : 'none' }}
+              >
+                <CleanerView
+                  deleteMode={settings.deleteMode}
+                  whitelistPaths={settings.whitelistPaths || []}
+                  customRules={settings.customCleanerRules || []}
+                  onChangeDeleteMode={handleDeleteModeChange}
+                  onUpdateCleanerConfig={(whitelistPaths, customCleanerRules) =>
+                    handleSaveSettings({
+                      ...settings,
+                      whitelistPaths,
+                      customCleanerRules,
+                    })
+                  }
+                  onCleaned={() => void fetchSnapshot()}
+                />
+              </div>
+            )}
 
-          {visitedTabs.has('analyzer') && (
-            <div style={{ display: activeTab === 'analyzer' ? 'block' : 'none' }}>
-              <AnalyzerView
-                initialPath={analyzerTarget}
-                quickDirs={quickDirs}
-                deleteMode={settings.deleteMode}
-                onCleaned={() => void fetchSnapshot()}
-              />
-            </div>
-          )}
+            {visitedTabs.has('analyzer') && (
+              <div
+                className={activeTab === 'analyzer' ? 'view-enter' : undefined}
+                style={{ display: activeTab === 'analyzer' ? 'block' : 'none' }}
+              >
+                <AnalyzerView
+                  initialPath={analyzerTarget}
+                  quickDirs={quickDirs}
+                  deleteMode={settings.deleteMode}
+                  onCleaned={() => void fetchSnapshot()}
+                />
+              </div>
+            )}
 
-          {visitedTabs.has('duplicates') && (
-            <div style={{ display: activeTab === 'duplicates' ? 'block' : 'none' }}>
-              <DuplicatesView
-                quickDirs={quickDirs}
-                deleteMode={settings.deleteMode}
-                onCleaned={() => void fetchSnapshot()}
-              />
-            </div>
-          )}
+            {visitedTabs.has('duplicates') && (
+              <div
+                className={activeTab === 'duplicates' ? 'view-enter' : undefined}
+                style={{ display: activeTab === 'duplicates' ? 'block' : 'none' }}
+              >
+                <DuplicatesView
+                  quickDirs={quickDirs}
+                  deleteMode={settings.deleteMode}
+                  onCleaned={() => void fetchSnapshot()}
+                />
+              </div>
+            )}
 
-          {visitedTabs.has('organizer') && (
-            <div style={{ display: activeTab === 'organizer' ? 'block' : 'none' }}>
-              <OrganizerView
-                quickDirs={quickDirs}
-                aiConfig={settings.aiConfig}
-                watchConfig={settings.watchConfig}
-                onOpenSettings={() => selectTab('settings')}
-              />
-            </div>
-          )}
+            {visitedTabs.has('organizer') && (
+              <div
+                className={activeTab === 'organizer' ? 'view-enter' : undefined}
+                style={{ display: activeTab === 'organizer' ? 'block' : 'none' }}
+              >
+                <OrganizerView
+                  quickDirs={quickDirs}
+                  aiConfig={settings.aiConfig}
+                  watchConfig={settings.watchConfig}
+                  onOpenSettings={() => selectTab('settings')}
+                />
+              </div>
+            )}
 
-          {visitedTabs.has('network') && (
-            <div style={{ display: activeTab === 'network' ? 'block' : 'none' }}>
-              <NetworkView isActive={activeTab === 'network'} />
-            </div>
-          )}
+            {visitedTabs.has('network') && (
+              <div
+                className={activeTab === 'network' ? 'view-enter' : undefined}
+                style={{ display: activeTab === 'network' ? 'block' : 'none' }}
+              >
+                <NetworkView isActive={activeTab === 'network'} />
+              </div>
+            )}
 
-          {visitedTabs.has('settings') && (
-            <div style={{ display: activeTab === 'settings' ? 'block' : 'none' }}>
-              <SettingsView
-                settings={settings}
-                isMac={isMac}
-                onSave={handleSaveSettings}
-              />
-            </div>
-          )}
+            {visitedTabs.has('settings') && (
+              <div
+                className={activeTab === 'settings' ? 'view-enter' : undefined}
+                style={{ display: activeTab === 'settings' ? 'block' : 'none' }}
+              >
+                <SettingsView
+                  settings={settings}
+                  isMac={isMac}
+                  onSave={handleSaveSettings}
+                />
+              </div>
+            )}
+          </div>
         </div>
       </main>
     </div>

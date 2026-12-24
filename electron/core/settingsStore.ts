@@ -1,9 +1,16 @@
 import fs from 'fs';
 import path from 'path';
-import { AppSettings } from './types';
+import { AppSettings, ThemeMode } from './types';
 
 export const PET_OPACITY_MIN = 0.45;
 export const PET_OPACITY_MAX = 1.0;
+
+export function normalizeTheme(value: unknown): ThemeMode {
+  if (value === 'light' || value === 'dark' || value === 'system') {
+    return value;
+  }
+  return DEFAULT_SETTINGS.theme;
+}
 
 export function clampPetOpacity(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -46,6 +53,7 @@ function normalizeSettings(parsed: Partial<AppSettings>): AppSettings {
   return {
     ...DEFAULT_SETTINGS,
     ...parsed,
+    theme: normalizeTheme(parsed.theme),
     petOpacity: clampPetOpacity(parsed.petOpacity),
     petSnapToEdge:
       typeof parsed.petSnapToEdge === 'boolean'

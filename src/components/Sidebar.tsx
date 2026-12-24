@@ -10,7 +10,6 @@ import {
   PanelLeftOpen,
   Search,
   Settings,
-  Sparkles,
   Trash2,
 } from 'lucide-react';
 import type { SystemSnapshot } from '../types/electron';
@@ -69,6 +68,34 @@ export const NAV_GROUPS: NavGroupDef[] = [
   },
 ];
 
+/** Custom geometric TidyDisk emblem — layered precision disk & prism arc */
+const TidyDiskMark: React.FC = () => (
+  <svg
+    width="20"
+    height="20"
+    viewBox="0 0 24 24"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    aria-hidden="true"
+  >
+    <circle cx="12" cy="12" r="8.5" stroke="rgba(255,255,255,0.34)" strokeWidth="1.9" />
+    <path
+      d="M12 3.5A8.5 8.5 0 0 1 20.5 12"
+      stroke="#ffffff"
+      strokeWidth="2.3"
+      strokeLinecap="round"
+    />
+    <path
+      d="M6.4 17.6A8.5 8.5 0 0 1 6.4 6.4"
+      stroke="rgba(255,255,255,0.82)"
+      strokeWidth="2.1"
+      strokeLinecap="round"
+    />
+    <circle cx="12" cy="12" r="3.1" fill="#ffffff" />
+    <circle cx="18.2" cy="6.2" r="1.4" fill="#c7d2fe" />
+  </svg>
+);
+
 interface SidebarProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
@@ -102,13 +129,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <aside className={`sidebar ${isMac ? 'is-mac' : ''} ${collapsed ? 'collapsed' : ''}`}>
       <div className="brand titlebar-drag" title={collapsed ? 'TidyDisk' : undefined}>
         <div className="brand-icon">
-          <Sparkles size={18} />
+          <TidyDiskMark />
         </div>
         {!collapsed && (
           <div className="brand-copy">
             <div className="brand-title">TidyDisk</div>
             <div className="brand-sub">
-              {isMac ? 'macOS 桌面版' : 'Windows 桌面版'}
+              {isMac ? 'macOS 桌面工作室' : 'Windows 桌面工作室'}
             </div>
           </div>
         )}
@@ -141,6 +168,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     onClick={() => onSelectTab(item.id)}
                     title={tooltipText}
                     aria-label={item.label}
+                    aria-current={activeTab === item.id ? 'page' : undefined}
                   >
                     <span className="nav-item-icon">{item.icon}</span>
                     {!collapsed && <span className="nav-item-label">{item.label}</span>}
@@ -157,7 +185,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       <div className="sidebar-bottom no-drag">
         {collapsed ? (
-          <div className="sidebar-status-compact" title={statusTooltip}>
+          <button
+            type="button"
+            className="sidebar-status-compact"
+            title={`${statusTooltip}（点击查看系统概览）`}
+            aria-label={statusTooltip}
+            onClick={() => onSelectTab('dashboard')}
+          >
             <div className="compact-meter-row">
               <span className="compact-meter-dot" style={{ background: ramColor }} />
               <div className="compact-meter-track">
@@ -176,13 +210,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 />
               </div>
             </div>
-          </div>
+          </button>
         ) : (
           <div className="sidebar-status-card" title={statusTooltip}>
-            <div>
+            <button
+              type="button"
+              className="sidebar-meter-btn"
+              onClick={() => onSelectTab('dashboard')}
+              title="点击查看内存与 CPU 实时监控"
+            >
               <div className="mini-meter-row">
                 <span className="muted">内存占用</span>
-                <span style={{ fontWeight: 600 }}>{ramPct.toFixed(0)}%</span>
+                <span style={{ fontWeight: 650, color: 'var(--text-primary)' }}>
+                  {ramPct.toFixed(0)}%
+                </span>
               </div>
               <div className="mini-meter-bar">
                 <div
@@ -193,12 +234,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }}
                 />
               </div>
-            </div>
+            </button>
 
-            <div>
+            <button
+              type="button"
+              className="sidebar-meter-btn"
+              onClick={() => onSelectTab('analyzer')}
+              title="点击分析主磁盘空间占用"
+            >
               <div className="mini-meter-row">
                 <span className="muted">主磁盘可用</span>
-                <span style={{ fontWeight: 600 }}>{diskFreeText}</span>
+                <span style={{ fontWeight: 650, color: 'var(--text-primary)' }}>
+                  {diskFreeText}
+                </span>
               </div>
               <div className="mini-meter-bar">
                 <div
@@ -209,7 +257,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }}
                 />
               </div>
-            </div>
+            </button>
           </div>
         )}
 
@@ -220,6 +268,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={() => onSelectTab('settings')}
             title="设置与 AI"
             aria-label="设置与 AI"
+            aria-current={activeTab === 'settings' ? 'page' : undefined}
           >
             <span className="nav-item-icon">
               <Settings size={17} />
