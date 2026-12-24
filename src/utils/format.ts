@@ -60,11 +60,11 @@ export const CLEANER_CATEGORY_LABELS: Record<CleanerCategory, string> = {
 };
 
 export const FILE_CATEGORY_COLORS: Record<FileCategory, string> = {
-  videos: '#6366f1',
+  videos: '#0284c7',
   images: '#ec4899',
   installers: '#f59e0b',
-  archives: '#8b5cf6',
-  documents: '#0ea5e9',
+  archives: '#0891b2',
+  documents: '#2563eb',
   code: '#10b981',
   design: '#f43f5e',
   audio: '#14b8a6',

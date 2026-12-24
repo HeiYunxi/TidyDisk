@@ -302,7 +302,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       ? { from: '#f43f5e', to: '#e11d48', glow: 'rgba(225, 29, 72, 0.35)' }
       : memory.usagePercent > 65
       ? { from: '#f59e0b', to: '#d97706', glow: 'rgba(217, 119, 6, 0.32)' }
-      : { from: '#4f46e5', to: '#7c3aed', glow: 'rgba(79, 70, 229, 0.32)' };
+      : { from: '#0284c7', to: '#06b6d4', glow: 'rgba(2, 132, 199, 0.32)' };
 
   const cpuStatus = getCpuStatus(cpu.usagePercent);
   const osLabel =
@@ -423,7 +423,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <StreamingSparkline
             values={ramHistory}
             stroke="var(--accent)"
-            fillFrom="#6366f1"
+            fillFrom="#0284c7"
             label="近期内存占用趋势"
           />
         </section>
@@ -451,7 +451,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 className="progress-fill"
                 style={{
                   width: `${Math.min(100, cpu.usagePercent)}%`,
-                  background: 'linear-gradient(90deg, #4f46e5 0%, #7c3aed 60%, #a78bfa 100%)',
+                  background: 'linear-gradient(90deg, #0284c7 0%, #0ea5e9 55%, #14b8a6 100%)',
                 }}
               />
             </div>
@@ -475,7 +475,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <StreamingSparkline
             values={cpuHistory}
             stroke="var(--violet)"
-            fillFrom="#8b5cf6"
+            fillFrom="#0d9488"
             label="实时 CPU 负载曲线"
           />
         </section>
@@ -702,7 +702,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         background:
                           entry.mode === 'permanent'
                             ? 'linear-gradient(90deg, #f59e0b, #e11d48)'
-                            : 'linear-gradient(90deg, #10b981, #4f46e5)',
+                            : 'linear-gradient(90deg, #10b981, #0284c7)',
                       }}
                     />
                   </div>

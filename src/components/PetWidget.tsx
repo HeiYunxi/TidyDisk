@@ -16,10 +16,10 @@ const MOOD_COLORS: Record<
   { ring: string; bodyFrom: string; bodyTo: string; glow: string }
 > = {
   calm: {
-    ring: '#818cf8',
-    bodyFrom: '#4f46e5',
-    bodyTo: '#7c3aed',
-    glow: 'rgba(79, 70, 229, 0.38)',
+    ring: '#38bdf8',
+    bodyFrom: '#0284c7',
+    bodyTo: '#06b6d4',
+    glow: 'rgba(2, 132, 199, 0.36)',
   },
   busy: {
     ring: '#f59e0b',
