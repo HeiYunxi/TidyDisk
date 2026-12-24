@@ -1257,10 +1257,15 @@ describe('embedded terminal service, ANSI parser & presets', () => {
       expect(echoOut).toContain('TIDYDISK_TERM_OK');
       expect(echoOut).not.toContain('__TIDYDISK_CWD__');
 
+      const canonical = (p: string) => {
+        const resolved = fs.realpathSync.native(p);
+        return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+      };
+
       // 2. Standalone cd into tempRoot (handles spaces too)
       const cdExit = await runAndWait(session.sessionId, `cd "${subDir}"`);
       expect(cdExit.exitCode).toBe(0);
-      expect(fs.realpathSync(cdExit.cwd)).toBe(fs.realpathSync(subDir));
+      expect(canonical(cdExit.cwd)).toBe(canonical(subDir));
 
       // 3. Subsequent pwd reflects updated cwd
       outputs.length = 0;
@@ -1268,7 +1273,7 @@ describe('embedded terminal service, ANSI parser & presets', () => {
       const pwdExit = await runAndWait(session.sessionId, pwdCmd);
       expect(pwdExit.exitCode).toBe(0);
       const pwdOut = outputs.map((o) => o.data).join('').trim();
-      expect(fs.realpathSync(pwdOut)).toBe(fs.realpathSync(subDir));
+      expect(canonical(pwdOut)).toBe(canonical(subDir));
       expect(pwdOut).not.toContain('__TIDYDISK_CWD__');
 
       // 4. Close session cleanly
