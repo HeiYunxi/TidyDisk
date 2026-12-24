@@ -104,7 +104,11 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       {children}
       <div className="toast-stack" aria-live="polite" aria-atomic="false">
         {items.map((item) => (
-          <div key={item.id} role="status" className={`toast-item toast-${item.kind}`}>
+          <div
+            key={item.id}
+            role={item.kind === 'error' ? 'alert' : 'status'}
+            className={`toast-item toast-${item.kind}`}
+          >
             {renderIcon(item.kind)}
             <span className="toast-message">{item.message}</span>
             <button
