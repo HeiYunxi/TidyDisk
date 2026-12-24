@@ -31,6 +31,7 @@ import { AnalyzerView } from './components/AnalyzerView';
 import { DuplicatesView } from './components/DuplicatesView';
 import { OrganizerView } from './components/OrganizerView';
 import { NetworkView } from './components/NetworkView';
+import { TerminalView } from './components/TerminalView';
 import { SettingsView } from './components/SettingsView';
 
 interface TabMeta {
@@ -71,6 +72,10 @@ const TAB_META: Record<NavTab, TabMeta> = {
     title: '网络诊断',
     icon: <Network size={16} />,
   },
+  terminal: {
+    title: '终端',
+    icon: <Terminal size={16} />,
+  },
   settings: {
     title: '设置与 AI',
     icon: <Settings size={16} />,
@@ -108,6 +113,7 @@ const FALLBACK_SETTINGS: AppSettings = {
   },
   whitelistPaths: [],
   customCleanerRules: [],
+  customTerminalCommands: [],
 };
 
 export function App() {
@@ -372,8 +378,8 @@ export function App() {
           </div>
         </header>
 
-        <div className="content-scroll">
-          <div className="page-container">
+        <div className={`content-scroll ${activeTab === 'terminal' ? 'content-scroll-terminal' : ''}`}>
+          <div className={`page-container ${activeTab === 'terminal' ? 'page-container-terminal' : ''}`}>
             {visitedTabs.has('dashboard') && (
               <div
                 className={activeTab === 'dashboard' ? 'view-enter' : undefined}
@@ -484,6 +490,24 @@ export function App() {
                 style={{ display: activeTab === 'network' ? 'block' : 'none' }}
               >
                 <NetworkView isActive={activeTab === 'network'} />
+              </div>
+            )}
+
+            {visitedTabs.has('terminal') && (
+              <div
+                className={activeTab === 'terminal' ? 'view-enter term-page-host' : 'term-page-host'}
+                style={{ display: activeTab === 'terminal' ? 'flex' : 'none' }}
+              >
+                <TerminalView
+                  isActive={activeTab === 'terminal'}
+                  customCommands={settings.customTerminalCommands || []}
+                  onSaveCustomCommands={(customTerminalCommands) =>
+                    handleSaveSettings({
+                      ...settings,
+                      customTerminalCommands,
+                    })
+                  }
+                />
               </div>
             )}
 

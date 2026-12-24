@@ -10,6 +10,7 @@ import {
   PanelLeftOpen,
   Search,
   Settings,
+  Terminal,
   Trash2,
 } from 'lucide-react';
 import type { SystemSnapshot } from '../types/electron';
@@ -24,6 +25,7 @@ export type NavTab =
   | 'duplicates'
   | 'organizer'
   | 'network'
+  | 'terminal'
   | 'settings';
 
 export interface NavItemDef {
@@ -46,6 +48,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
     items: [
       { id: 'dashboard', label: '系统概览', icon: <Activity size={17} /> },
       { id: 'network', label: '网络诊断', icon: <Network size={17} /> },
+      { id: 'terminal', label: '终端', icon: <Terminal size={17} /> },
     ],
   },
   {

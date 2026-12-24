@@ -30,6 +30,10 @@ import type {
   QuickDirectory,
   SystemSnapshot,
   TcpProbeResult,
+  TerminalCommandPreset,
+  TerminalExitEvent,
+  TerminalOutputEvent,
+  TerminalSessionInfo,
   TerminateProcessResult,
   ThumbnailCachePruneResult,
   ThumbnailCacheStats,
@@ -48,6 +52,16 @@ export interface TidyApi {
   lookupDns: (host: string, recordType?: DnsRecordType) => Promise<DnsLookupResult>;
   probeTcpPort: (host: string, port: number, timeoutMs?: number) => Promise<TcpProbeResult>;
   pingHost: (host: string, count?: number) => Promise<PingResult>;
+  terminalCreate: (initialCwd?: string) => Promise<TerminalSessionInfo>;
+  terminalSetCwd: (sessionId: string, cwd: string) => Promise<TerminalSessionInfo>;
+  terminalRun: (
+    sessionId: string,
+    command: string
+  ) => Promise<{ ok: boolean; error?: string; cwd?: string }>;
+  terminalStdin: (sessionId: string, data: string) => Promise<boolean>;
+  terminalInterrupt: (sessionId: string) => Promise<boolean>;
+  terminalClose: (sessionId: string) => Promise<void>;
+  terminalGetPresets: () => Promise<TerminalCommandPreset[]>;
   getQuickDirectories: () => Promise<QuickDirectory[]>;
   scanCleanable: () => Promise<CleanScanSummary>;
   scanDevJunk: (rootDir: string) => Promise<DevJunkProjectItem[]>;
@@ -90,6 +104,8 @@ export interface TidyApi {
   onSettingsChanged: (callback: (settings: AppSettings) => void) => () => void;
   onWatcherStatus: (callback: (status: WatchStatus) => void) => () => void;
   onSystemSnapshot: (callback: (snap: SystemSnapshot) => void) => () => void;
+  onTerminalOutput: (callback: (event: TerminalOutputEvent) => void) => () => void;
+  onTerminalExit: (callback: (event: TerminalExitEvent) => void) => () => void;
 }
 
 const tidyApi: TidyApi = {
@@ -103,6 +119,13 @@ const tidyApi: TidyApi = {
   lookupDns: (host, recordType) => ipcRenderer.invoke('network:dns', host, recordType),
   probeTcpPort: (host, port, timeoutMs) => ipcRenderer.invoke('network:tcp', host, port, timeoutMs),
   pingHost: (host, count) => ipcRenderer.invoke('network:ping', host, count),
+  terminalCreate: (initialCwd) => ipcRenderer.invoke('terminal:create', initialCwd),
+  terminalSetCwd: (sessionId, cwd) => ipcRenderer.invoke('terminal:setCwd', sessionId, cwd),
+  terminalRun: (sessionId, command) => ipcRenderer.invoke('terminal:run', sessionId, command),
+  terminalStdin: (sessionId, data) => ipcRenderer.invoke('terminal:stdin', sessionId, data),
+  terminalInterrupt: (sessionId) => ipcRenderer.invoke('terminal:interrupt', sessionId),
+  terminalClose: (sessionId) => ipcRenderer.invoke('terminal:close', sessionId),
+  terminalGetPresets: () => ipcRenderer.invoke('terminal:presets'),
   getQuickDirectories: () => ipcRenderer.invoke('system:quickDirs'),
   scanCleanable: () => ipcRenderer.invoke('cleaner:scan'),
   scanDevJunk: (rootDir) => ipcRenderer.invoke('cleaner:scanDevJunk', rootDir),
@@ -164,6 +187,16 @@ const tidyApi: TidyApi = {
     const handler = (_event: Electron.IpcRendererEvent, snap: SystemSnapshot) => callback(snap);
     ipcRenderer.on('system:snapshot', handler);
     return () => ipcRenderer.removeListener('system:snapshot', handler);
+  },
+  onTerminalOutput: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, ev: TerminalOutputEvent) => callback(ev);
+    ipcRenderer.on('terminal:output', handler);
+    return () => ipcRenderer.removeListener('terminal:output', handler);
+  },
+  onTerminalExit: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, ev: TerminalExitEvent) => callback(ev);
+    ipcRenderer.on('terminal:exit', handler);
+    return () => ipcRenderer.removeListener('terminal:exit', handler);
   },
 };
 

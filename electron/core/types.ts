@@ -322,6 +322,7 @@ export interface AppSettings {
   watchConfig: WatchOrganizeConfig;
   whitelistPaths: string[];
   customCleanerRules: CleanerRule[];
+  customTerminalCommands?: TerminalCommandPreset[];
 }
 
 export interface QuickDirectory {
@@ -565,4 +566,36 @@ export interface PingResult {
   maxMs: number | null;
   rawOutput: string;
   error?: string;
+}
+
+export type TerminalCommandCategory = 'system' | 'network' | 'dev' | 'process' | 'custom';
+
+export interface TerminalCommandPreset {
+  id: string;
+  name: string;
+  command: string;
+  category: TerminalCommandCategory;
+  builtin?: boolean;
+}
+
+export interface TerminalSessionInfo {
+  sessionId: string;
+  cwd: string;
+  shell: string;
+  running: boolean;
+}
+
+export interface TerminalOutputEvent {
+  sessionId: string;
+  stream: 'stdout' | 'stderr' | 'system';
+  data: string;
+  timestamp: number;
+}
+
+export interface TerminalExitEvent {
+  sessionId: string;
+  exitCode: number | null;
+  signal: string | null;
+  cwd: string;
+  durationMs: number;
 }

@@ -48,6 +48,7 @@ import {
 } from './core/organizerService';
 import { DEFAULT_SETTINGS, SettingsStore } from './core/settingsStore';
 import { DirectoryWatcherService } from './core/watcherService';
+import { getDefaultTerminalPresets, TerminalService } from './core/terminalService';
 import {
   AIConnectionTestResult,
   AIProviderConfig,
@@ -80,6 +81,7 @@ let historyStore: OrganizeHistoryStore;
 let cleanupHistoryStore: CleanupHistoryStore;
 let settingsStore: SettingsStore;
 let watcherService: DirectoryWatcherService;
+let terminalService: TerminalService;
 
 const PET_SNAP_THRESHOLD = 24;
 const PET_EDGE_MARGIN = 6;
@@ -505,6 +507,7 @@ function updateTrayFromSnapshot(snap: SystemSnapshot): void {
       { label: '快速查找文件', click: () => showAndFocusWindow('search') },
       { label: '打开画廊', click: () => showAndFocusWindow('media') },
       { label: '网络诊断', click: () => showAndFocusWindow('network') },
+      { label: '终端', click: () => showAndFocusWindow('terminal') },
       { label: '扫描可清理文件', click: () => showAndFocusWindow('cleaner') },
       { label: '智能整理文件', click: () => showAndFocusWindow('organizer') },
       { type: 'separator' },
@@ -820,6 +823,27 @@ function registerIpcHandlers(): void {
     probeTcpPort(host, port, timeoutMs)
   );
   ipcMain.handle('network:ping', (_e, host: string, count?: number) => pingHost(host, count));
+
+  ipcMain.handle('terminal:create', (_e, initialCwd?: string) =>
+    terminalService.createSession(initialCwd)
+  );
+  ipcMain.handle('terminal:setCwd', (_e, sessionId: string, cwd: string) =>
+    terminalService.setSessionCwd(sessionId, cwd)
+  );
+  ipcMain.handle('terminal:run', (_e, sessionId: string, command: string) =>
+    terminalService.runCommand(sessionId, command)
+  );
+  ipcMain.handle('terminal:stdin', (_e, sessionId: string, data: string) =>
+    terminalService.writeStdin(sessionId, data)
+  );
+  ipcMain.handle('terminal:interrupt', (_e, sessionId: string) =>
+    terminalService.interruptSession(sessionId)
+  );
+  ipcMain.handle('terminal:close', (_e, sessionId: string) => {
+    terminalService.closeSession(sessionId);
+  });
+  ipcMain.handle('terminal:presets', () => getDefaultTerminalPresets());
+
   ipcMain.handle('system:quickDirs', () => getQuickDirectories());
 
   ipcMain.handle('cleaner:scan', () => {
@@ -922,6 +946,9 @@ function registerIpcHandlers(): void {
       customCleanerRules: Array.isArray(next.customCleanerRules)
         ? next.customCleanerRules
         : currentSettings.customCleanerRules || [],
+      customTerminalCommands: Array.isArray(next.customTerminalCommands)
+        ? next.customTerminalCommands
+        : currentSettings.customTerminalCommands || [],
     });
 
     if (prevPet !== currentSettings.showDesktopPet) {
@@ -1151,6 +1178,7 @@ function registerIpcHandlers(): void {
       { label: '快速查找文件', click: () => showAndFocusWindow('search') },
       { label: '打开画廊', click: () => showAndFocusWindow('media') },
       { label: '网络诊断', click: () => showAndFocusWindow('network') },
+      { label: '终端', click: () => showAndFocusWindow('terminal') },
       { label: '去清理垃圾文件', click: () => showAndFocusWindow('cleaner') },
       { label: '空间分析', click: () => showAndFocusWindow('analyzer') },
       { label: '一键智能整理', click: () => showAndFocusWindow('organizer') },
@@ -1262,6 +1290,19 @@ app.whenReady().then(async () => {
     },
   });
 
+  terminalService = new TerminalService({
+    onOutput: (ev) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('terminal:output', ev);
+      }
+    },
+    onExit: (ev) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('terminal:exit', ev);
+      }
+    },
+  });
+
   applyAutoLaunchSetting(currentSettings.autoLaunch);
 
   if (currentSettings.watchConfig?.enabled && currentSettings.watchConfig.targetDir) {
@@ -1317,6 +1358,7 @@ app.whenReady().then(async () => {
 app.on('before-quit', () => {
   isQuitting = true;
   watcherService?.stop();
+  terminalService?.killAll();
   if (telemetryTimer) {
     clearTimeout(telemetryTimer);
     telemetryTimer = null;

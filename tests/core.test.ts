@@ -59,6 +59,13 @@ import {
   probeTcpPort,
   validateHostInput,
 } from '../electron/core/networkService';
+import {
+  getDefaultTerminalPresets,
+  parseStandaloneCd,
+  TerminalService,
+} from '../electron/core/terminalService';
+import { parseAnsiSegments } from '../src/utils/ansi';
+import type { TerminalExitEvent, TerminalOutputEvent } from '../electron/core/types';
 
 let tempRoot: string;
 
@@ -1156,5 +1163,137 @@ Approximate round trip times in milli-seconds:
     const closedResult = await probeTcpPort('127.0.0.1', port, 1500);
     expect(closedResult.reachable).toBe(false);
     expect(closedResult.latencyMs).toBeNull();
+  });
+});
+
+describe('embedded terminal service, ANSI parser & presets', () => {
+  it('parses ANSI colors, bold, reset and strips unknown CSI/OSC sequences', () => {
+    const input =
+      '\x1b]0;window-title\x07\x1b[2K\x1b[1;32mOK\x1b[0m plain \x1b[31mERR\x1b[39m \x1b[2mdim\x1b[0m';
+    const segments = parseAnsiSegments(input);
+
+    expect(segments.map((s) => s.text).join('')).toBe('OK plain ERR dim');
+    expect(segments[0]).toEqual({ text: 'OK', color: '#4ade80', bold: true });
+    expect(segments[1]).toEqual({ text: ' plain ' });
+    expect(segments[2]).toEqual({ text: 'ERR', color: '#f87171' });
+    expect(segments[3]).toEqual({ text: ' ' });
+    expect(segments[4]).toEqual({ text: 'dim', dim: true });
+  });
+
+  it('parses standalone cd commands and delegates compound commands to shell', () => {
+    expect(parseStandaloneCd('cd')).toEqual({ isCd: true, target: '~' });
+    expect(parseStandaloneCd('cd ~/Downloads')).toEqual({ isCd: true, target: '~/Downloads' });
+    expect(parseStandaloneCd('cd "dir with spaces"')).toEqual({
+      isCd: true,
+      target: 'dir with spaces',
+    });
+    expect(parseStandaloneCd('cd -')).toEqual({ isCd: true, target: '-' });
+    expect(parseStandaloneCd('cd /tmp && ls')).toEqual({ isCd: false });
+    expect(parseStandaloneCd('echo cd')).toEqual({ isCd: false });
+  });
+
+  it('returns curated cross-platform presets for both darwin and win32', () => {
+    const macPresets = getDefaultTerminalPresets('darwin');
+    const winPresets = getDefaultTerminalPresets('win32');
+
+    expect(macPresets.length).toBeGreaterThanOrEqual(15);
+    expect(winPresets.length).toBeGreaterThanOrEqual(15);
+
+    for (const cat of ['system', 'network', 'dev', 'process'] as const) {
+      expect(macPresets.some((p) => p.category === cat && p.builtin)).toBe(true);
+      expect(winPresets.some((p) => p.category === cat && p.builtin)).toBe(true);
+    }
+
+    expect(macPresets.find((p) => p.id === 'builtin-disk-usage')?.command).toContain('df');
+    expect(winPresets.find((p) => p.id === 'builtin-disk-usage')?.command).toContain('Get-PSDrive');
+  });
+
+  it('creates a terminal session, runs commands, persists cd, and closes cleanly', async () => {
+    const outputs: TerminalOutputEvent[] = [];
+    const exits: TerminalExitEvent[] = [];
+    let waitExitResolve: ((ev: TerminalExitEvent) => void) | null = null;
+
+    const service = new TerminalService({
+      onOutput: (ev) => outputs.push(ev),
+      onExit: (ev) => {
+        exits.push(ev);
+        if (waitExitResolve) {
+          const fn = waitExitResolve;
+          waitExitResolve = null;
+          fn(ev);
+        }
+      },
+    });
+
+    const runAndWait = (sessionId: string, cmd: string) =>
+      new Promise<TerminalExitEvent>((resolve, reject) => {
+        waitExitResolve = resolve;
+        const res = service.runCommand(sessionId, cmd);
+        if (!res.ok) {
+          waitExitResolve = null;
+          reject(new Error(res.error || 'runCommand failed'));
+        }
+      });
+
+    const subDir = path.join(tempRoot, 'sub folder');
+    await fs.promises.mkdir(subDir, { recursive: true });
+
+    try {
+      const session = service.createSession(os.homedir());
+      expect(session.sessionId).toBeTruthy();
+      expect(session.running).toBe(false);
+
+      // 1. Run echo command and verify output + exit 0 + no sentinel leakage
+      const echoExit = await runAndWait(session.sessionId, 'echo TIDYDISK_TERM_OK');
+      expect(echoExit.exitCode).toBe(0);
+      const echoOut = outputs.map((o) => o.data).join('');
+      expect(echoOut).toContain('TIDYDISK_TERM_OK');
+      expect(echoOut).not.toContain('__TIDYDISK_CWD__');
+
+      // 2. Standalone cd into tempRoot (handles spaces too)
+      const cdExit = await runAndWait(session.sessionId, `cd "${subDir}"`);
+      expect(cdExit.exitCode).toBe(0);
+      expect(fs.realpathSync(cdExit.cwd)).toBe(fs.realpathSync(subDir));
+
+      // 3. Subsequent pwd reflects updated cwd
+      outputs.length = 0;
+      const pwdCmd = process.platform === 'win32' ? '(Get-Location).Path' : 'pwd';
+      const pwdExit = await runAndWait(session.sessionId, pwdCmd);
+      expect(pwdExit.exitCode).toBe(0);
+      const pwdOut = outputs.map((o) => o.data).join('').trim();
+      expect(fs.realpathSync(pwdOut)).toBe(fs.realpathSync(subDir));
+      expect(pwdOut).not.toContain('__TIDYDISK_CWD__');
+
+      // 4. Close session cleanly
+      service.closeSession(session.sessionId);
+      expect(service.getSession(session.sessionId)).toBeNull();
+    } finally {
+      service.killAll();
+    }
+  });
+
+  it('persists customTerminalCommands in SettingsStore', async () => {
+    const store = new SettingsStore(tempRoot);
+    const initial = await store.load();
+    expect(initial.customTerminalCommands).toEqual([]);
+
+    const saved = await store.save({
+      ...initial,
+      customTerminalCommands: [
+        {
+          id: 'custom-1',
+          name: '查看 Node 版本',
+          command: 'node -v',
+          category: 'custom',
+        },
+      ],
+    });
+    expect(saved.customTerminalCommands).toHaveLength(1);
+    expect(saved.customTerminalCommands?.[0].name).toBe('查看 Node 版本');
+    expect(saved.customTerminalCommands?.[0].builtin).toBe(false);
+
+    const reloaded = await store.load();
+    expect(reloaded.customTerminalCommands).toHaveLength(1);
+    expect(reloaded.customTerminalCommands?.[0].command).toBe('node -v');
   });
 });
