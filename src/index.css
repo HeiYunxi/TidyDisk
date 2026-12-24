@@ -2318,6 +2318,423 @@ html.pet-mode #root {
   border: 1px solid var(--border);
 }
 
+/* ==================== NATIVE & AURORA GLASSMORPHISM ENGINE ==================== */
+/* Applies by default (frosted) and in crystal mode; solid disables glass cleanly. */
+
+:root:not([data-surface='solid']) {
+  --glass-blur-card: 20px;
+  --glass-blur-chrome: 28px;
+  --glass-blur-overlay: 30px;
+  --glass-sat: 185%;
+
+  --bg-app: #eef2fb;
+  --bg-sidebar: rgba(255, 255, 255, 0.48);
+  --bg-topbar: rgba(255, 255, 255, 0.54);
+  --bg-card: rgba(255, 255, 255, 0.66);
+  --bg-card-elevated: rgba(255, 255, 255, 0.8);
+  --bg-subtle: rgba(255, 255, 255, 0.44);
+  --bg-hover: rgba(255, 255, 255, 0.68);
+  --bg-active: rgba(79, 70, 229, 0.13);
+
+  --border: rgba(15, 23, 42, 0.085);
+  --border-strong: rgba(15, 23, 42, 0.16);
+  --glass-rim: rgba(255, 255, 255, 0.78);
+  --glass-edge: rgba(255, 255, 255, 0.62);
+
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.045), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  --shadow-sm: 0 4px 18px -4px rgba(15, 23, 42, 0.07),
+    0 1px 3px rgba(15, 23, 42, 0.04), inset 0 1px 0 var(--glass-rim);
+  --shadow-md: 0 12px 34px -8px rgba(15, 23, 42, 0.12),
+    0 2px 8px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.86);
+  --shadow-lg: 0 22px 54px -12px rgba(15, 23, 42, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+[data-theme='dark']:not([data-surface='solid']) {
+  --bg-app: #0a0d16;
+  --bg-sidebar: rgba(13, 17, 29, 0.52);
+  --bg-topbar: rgba(15, 20, 34, 0.54);
+  --bg-card: rgba(22, 28, 46, 0.56);
+  --bg-card-elevated: rgba(28, 36, 58, 0.7);
+  --bg-subtle: rgba(255, 255, 255, 0.055);
+  --bg-hover: rgba(255, 255, 255, 0.1);
+  --bg-active: rgba(129, 140, 248, 0.18);
+
+  --border: rgba(255, 255, 255, 0.11);
+  --border-strong: rgba(255, 255, 255, 0.2);
+  --glass-rim: rgba(255, 255, 255, 0.15);
+  --glass-edge: rgba(255, 255, 255, 0.12);
+
+  --shadow-xs: 0 1px 3px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  --shadow-sm: 0 6px 24px -6px rgba(0, 0, 0, 0.44),
+    0 1px 3px rgba(0, 0, 0, 0.3), inset 0 1px 0 var(--glass-rim);
+  --shadow-md: 0 14px 40px -10px rgba(0, 0, 0, 0.56),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --shadow-lg: 0 24px 60px -12px rgba(0, 0, 0, 0.68),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+/* Crystal Tier — Deeper Liquid Glass Refraction & Stronger Translucent Glow */
+:root[data-surface='crystal'] {
+  --glass-blur-card: 26px;
+  --glass-blur-chrome: 36px;
+  --glass-blur-overlay: 36px;
+  --glass-sat: 210%;
+
+  --bg-sidebar: rgba(255, 255, 255, 0.3);
+  --bg-topbar: rgba(255, 255, 255, 0.36);
+  --bg-card: rgba(255, 255, 255, 0.48);
+  --bg-card-elevated: rgba(255, 255, 255, 0.64);
+  --bg-subtle: rgba(255, 255, 255, 0.3);
+  --bg-hover: rgba(255, 255, 255, 0.52);
+  --glass-rim: rgba(255, 255, 255, 0.9);
+  --glass-edge: rgba(255, 255, 255, 0.72);
+}
+
+[data-theme='dark'][data-surface='crystal'] {
+  --bg-sidebar: rgba(12, 16, 28, 0.34);
+  --bg-topbar: rgba(14, 19, 34, 0.38);
+  --bg-card: rgba(20, 26, 44, 0.4);
+  --bg-card-elevated: rgba(26, 34, 56, 0.56);
+  --bg-subtle: rgba(255, 255, 255, 0.045);
+  --bg-hover: rgba(255, 255, 255, 0.09);
+  --glass-rim: rgba(255, 255, 255, 0.22);
+  --glass-edge: rgba(255, 255, 255, 0.16);
+}
+
+/* Native macOS Under-Window Vibrancy Transparency Pass-Through */
+html.is-mac-vibrancy:not([data-surface='solid']):not(.pet-mode),
+html.is-mac-vibrancy:not([data-surface='solid']):not(.pet-mode) body,
+html.is-mac-vibrancy:not([data-surface='solid']):not(.pet-mode) #root {
+  background: transparent !important;
+}
+
+/* Refractive Ambient Aurora Mesh Layer Behind Glass Surfaces */
+:root:not([data-surface='solid']) .app-shell {
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+}
+
+:root:not([data-surface='solid']) .main-area {
+  background: linear-gradient(
+    145deg,
+    rgba(241, 245, 255, 0.72) 0%,
+    rgba(247, 244, 255, 0.68) 52%,
+    rgba(236, 248, 253, 0.72) 100%
+  );
+}
+
+:root[data-surface='crystal'] .main-area {
+  background: linear-gradient(
+    145deg,
+    rgba(241, 245, 255, 0.46) 0%,
+    rgba(247, 244, 255, 0.42) 52%,
+    rgba(236, 248, 253, 0.46) 100%
+  );
+}
+
+[data-theme='dark']:not([data-surface='solid']) .main-area {
+  background: linear-gradient(
+    145deg,
+    rgba(10, 14, 26, 0.78) 0%,
+    rgba(14, 16, 30, 0.74) 52%,
+    rgba(9, 17, 28, 0.78) 100%
+  );
+}
+
+[data-theme='dark'][data-surface='crystal'] .main-area {
+  background: linear-gradient(
+    145deg,
+    rgba(10, 14, 26, 0.54) 0%,
+    rgba(14, 16, 30, 0.5) 52%,
+    rgba(9, 17, 28, 0.54) 100%
+  );
+}
+
+/* Non-macOS Fallback Base Behind Translucent Aurora */
+html:not(.is-mac-vibrancy):not([data-surface='solid']):not(.pet-mode) .app-shell {
+  background-color: #eef2fb;
+}
+
+html:not(.is-mac-vibrancy)[data-theme='dark']:not([data-surface='solid']):not(.pet-mode)
+  .app-shell {
+  background-color: #090c15;
+}
+
+/* Sidebar sits directly over native macOS vibrancy for authentic translucent desktop glass */
+html.is-mac-vibrancy:not([data-surface='solid']) .sidebar {
+  background: rgba(255, 255, 255, 0.36);
+}
+
+html.is-mac-vibrancy[data-surface='crystal'] .sidebar {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+html.is-mac-vibrancy[data-theme='dark']:not([data-surface='solid']) .sidebar {
+  background: rgba(12, 16, 28, 0.46);
+}
+
+html.is-mac-vibrancy[data-theme='dark'][data-surface='crystal'] .sidebar {
+  background: rgba(10, 14, 24, 0.28);
+}
+
+:root:not([data-surface='solid']) .app-shell::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(620px circle at 14% 10%, rgba(99, 102, 241, 0.2), transparent 62%),
+    radial-gradient(560px circle at 88% 12%, rgba(56, 189, 248, 0.18), transparent 58%),
+    radial-gradient(600px circle at 76% 88%, rgba(167, 139, 250, 0.17), transparent 60%),
+    radial-gradient(520px circle at 22% 92%, rgba(52, 211, 153, 0.12), transparent 58%);
+}
+
+[data-theme='dark']:not([data-surface='solid']) .app-shell::before {
+  background:
+    radial-gradient(640px circle at 12% 8%, rgba(99, 102, 241, 0.26), transparent 60%),
+    radial-gradient(560px circle at 88% 14%, rgba(34, 211, 238, 0.18), transparent 56%),
+    radial-gradient(620px circle at 78% 88%, rgba(139, 92, 246, 0.22), transparent 60%),
+    radial-gradient(500px circle at 20% 90%, rgba(16, 185, 129, 0.13), transparent 56%);
+}
+
+:root:not([data-surface='solid']) .sidebar,
+:root:not([data-surface='solid']) .main-area {
+  position: relative;
+  z-index: 1;
+}
+
+/* Frosted Glass Chrome: Sidebar & Sticky Topbar */
+:root:not([data-surface='solid']) .sidebar {
+  backdrop-filter: blur(var(--glass-blur-chrome)) saturate(var(--glass-sat));
+  -webkit-backdrop-filter: blur(var(--glass-blur-chrome)) saturate(var(--glass-sat));
+  border-right: 1px solid var(--glass-edge);
+  box-shadow: inset -1px 0 0 rgba(15, 23, 42, 0.04);
+}
+
+[data-theme='dark']:not([data-surface='solid']) .sidebar {
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.06);
+}
+
+:root:not([data-surface='solid']) .topbar {
+  backdrop-filter: blur(var(--glass-blur-chrome)) saturate(var(--glass-sat));
+  -webkit-backdrop-filter: blur(var(--glass-blur-chrome)) saturate(var(--glass-sat));
+  border-bottom: 1px solid var(--glass-edge);
+  box-shadow: 0 1px 12px -4px rgba(15, 23, 42, 0.06), inset 0 1px 0 var(--glass-rim);
+}
+
+[data-theme='dark']:not([data-surface='solid']) .topbar {
+  box-shadow: 0 2px 16px -4px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+}
+
+/* Active Sidebar Pill — Luminous Frosted Glass Highlight */
+:root:not([data-surface='solid']) .nav-item.active {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(238, 242, 255, 0.62) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.82);
+  box-shadow: 0 4px 14px -4px rgba(79, 70, 229, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+[data-theme='dark']:not([data-surface='solid']) .nav-item.active {
+  background: linear-gradient(
+    135deg,
+    rgba(129, 140, 248, 0.22) 0%,
+    rgba(99, 102, 241, 0.12) 100%
+  );
+  border-color: rgba(165, 180, 252, 0.24);
+  box-shadow: 0 4px 16px -4px rgba(79, 70, 229, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+/* Primary Glass Panels: Cards, Hero Strips, Media Cards & Sidebar Status */
+:root:not([data-surface='solid']) .card,
+:root:not([data-surface='solid']) .hero-strip,
+:root:not([data-surface='solid']) .media-card,
+:root:not([data-surface='solid']) .sidebar-status-card,
+:root:not([data-surface='solid']) .sidebar-status-compact {
+  backdrop-filter: blur(var(--glass-blur-card)) saturate(var(--glass-sat));
+  -webkit-backdrop-filter: blur(var(--glass-blur-card)) saturate(var(--glass-sat));
+  border-color: var(--glass-edge);
+  box-shadow: var(--shadow-sm);
+}
+
+:root:not([data-surface='solid']) .card-interactive:hover,
+:root:not([data-surface='solid']) .media-card:hover {
+  background: var(--bg-card-elevated);
+  border-color: rgba(79, 70, 229, 0.34);
+  box-shadow: var(--shadow-md);
+}
+
+[data-theme='dark']:not([data-surface='solid']) .card-interactive:hover,
+[data-theme='dark']:not([data-surface='solid']) .media-card:hover {
+  border-color: rgba(129, 140, 248, 0.38);
+}
+
+:root:not([data-surface='solid']) .hero-strip {
+  background: linear-gradient(
+      135deg,
+      rgba(99, 102, 241, 0.11) 0%,
+      rgba(56, 189, 248, 0.06) 50%,
+      rgba(255, 255, 255, 0.25) 100%
+    ),
+    var(--bg-card);
+}
+
+[data-theme='dark']:not([data-surface='solid']) .hero-strip {
+  background: linear-gradient(
+      135deg,
+      rgba(129, 140, 248, 0.18) 0%,
+      rgba(34, 211, 238, 0.08) 52%,
+      rgba(255, 255, 255, 0.02) 100%
+    ),
+    var(--bg-card);
+}
+
+/* Frosted Inner Controls: Buttons, Inputs, Pill Tabs, KPI Tiles & Tables */
+:root:not([data-surface='solid']) .btn:not(.btn-primary):not(.btn-danger):not(.btn-ghost),
+:root:not([data-surface='solid']) .topbar-search-trigger,
+:root:not([data-surface='solid']) .topbar-pet-btn:not(.active),
+:root:not([data-surface='solid']) .sidebar-collapse-btn {
+  background: rgba(255, 255, 255, 0.56);
+  border-color: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(12px) saturate(160%);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.82);
+}
+
+:root:not([data-surface='solid'])
+  .btn:not(.btn-primary):not(.btn-danger):not(.btn-ghost):hover:not(:disabled),
+:root:not([data-surface='solid']) .topbar-search-trigger:hover,
+:root:not([data-surface='solid']) .topbar-pet-btn:not(.active):hover,
+:root:not([data-surface='solid']) .sidebar-collapse-btn:hover {
+  background: rgba(255, 255, 255, 0.82);
+  border-color: rgba(15, 23, 42, 0.14);
+}
+
+[data-theme='dark']:not([data-surface='solid'])
+  .btn:not(.btn-primary):not(.btn-danger):not(.btn-ghost),
+[data-theme='dark']:not([data-surface='solid']) .topbar-search-trigger,
+[data-theme='dark']:not([data-surface='solid']) .topbar-pet-btn:not(.active),
+[data-theme='dark']:not([data-surface='solid']) .sidebar-collapse-btn {
+  background: rgba(255, 255, 255, 0.075);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+[data-theme='dark']:not([data-surface='solid'])
+  .btn:not(.btn-primary):not(.btn-danger):not(.btn-ghost):hover:not(:disabled),
+[data-theme='dark']:not([data-surface='solid']) .topbar-search-trigger:hover,
+[data-theme='dark']:not([data-surface='solid']) .topbar-pet-btn:not(.active):hover,
+[data-theme='dark']:not([data-surface='solid']) .sidebar-collapse-btn:hover {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+:root:not([data-surface='solid']) .input,
+:root:not([data-surface='solid']) .select,
+:root:not([data-surface='solid']) .textarea {
+  background: rgba(255, 255, 255, 0.56);
+  border-color: rgba(15, 23, 42, 0.1);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+[data-theme='dark']:not([data-surface='solid']) .input,
+[data-theme='dark']:not([data-surface='solid']) .select,
+[data-theme='dark']:not([data-surface='solid']) .textarea {
+  background: rgba(10, 14, 24, 0.42);
+  border-color: rgba(255, 255, 255, 0.13);
+}
+
+:root:not([data-surface='solid']) .pill-tabs {
+  background: rgba(15, 23, 42, 0.055);
+  border-color: rgba(255, 255, 255, 0.52);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+[data-theme='dark']:not([data-surface='solid']) .pill-tabs {
+  background: rgba(0, 0, 0, 0.28);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+:root:not([data-surface='solid']) .pill-tab.active {
+  background: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+[data-theme='dark']:not([data-surface='solid']) .pill-tab.active {
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+:root:not([data-surface='solid']) .kpi-tile,
+:root:not([data-surface='solid']) .net-probe-card,
+:root:not([data-surface='solid']) .net-kpi-box {
+  background: rgba(255, 255, 255, 0.46);
+  border-color: rgba(255, 255, 255, 0.65);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+[data-theme='dark']:not([data-surface='solid']) .kpi-tile,
+[data-theme='dark']:not([data-surface='solid']) .net-probe-card,
+[data-theme='dark']:not([data-surface='solid']) .net-kpi-box {
+  background: rgba(255, 255, 255, 0.045);
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+:root:not([data-surface='solid']) .list-table th {
+  background: rgba(255, 255, 255, 0.42);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+[data-theme='dark']:not([data-surface='solid']) .list-table th {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+/* Deep Frosted Floating Overlays: Modals, Toasts, Inspector Bar & Drop Card */
+:root:not([data-surface='solid']) .modal-panel,
+:root:not([data-surface='solid']) .toast-item,
+:root:not([data-surface='solid']) .media-inspector-bar,
+:root:not([data-surface='solid']) .folder-drop-card {
+  background: rgba(255, 255, 255, 0.78);
+  border-color: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(var(--glass-blur-overlay)) saturate(200%);
+  -webkit-backdrop-filter: blur(var(--glass-blur-overlay)) saturate(200%);
+  box-shadow: var(--shadow-lg);
+}
+
+[data-theme='dark']:not([data-surface='solid']) .modal-panel,
+[data-theme='dark']:not([data-surface='solid']) .toast-item,
+[data-theme='dark']:not([data-surface='solid']) .media-inspector-bar,
+[data-theme='dark']:not([data-surface='solid']) .folder-drop-card {
+  background: rgba(18, 24, 40, 0.76);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: var(--shadow-lg);
+}
+
+/* Enhanced Liquid Glass Desktop Pet HUD */
+.pet-pill {
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(22px) saturate(200%);
+  -webkit-backdrop-filter: blur(22px) saturate(200%);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+.pet-dark .pet-pill {
+  background: rgba(16, 22, 38, 0.74);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
 /* ==================== REDUCED MOTION ==================== */
 @media (prefers-reduced-motion: reduce) {
   *,

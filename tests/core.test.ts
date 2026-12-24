@@ -42,6 +42,7 @@ import { DirectoryWatcherService } from '../electron/core/watcherService';
 import {
   clampPetOpacity,
   DEFAULT_SETTINGS,
+  normalizeSurfaceStyle,
   normalizeTheme,
   PET_OPACITY_MAX,
   PET_OPACITY_MIN,
@@ -842,11 +843,31 @@ describe('settings store pet opacity & snap-to-edge defaults/clamping', () => {
     // Corrupted theme value on disk should normalize cleanly back to default
     await fs.promises.writeFile(
       path.join(tempRoot, 'settings.json'),
-      JSON.stringify({ theme: 'neon-pink' }),
+      JSON.stringify({ theme: 'neon-pink', surfaceStyle: 'liquid-mercury' }),
       'utf-8'
     );
     const recovered = await store.load();
     expect(recovered.theme).toBe(DEFAULT_SETTINGS.theme);
+    expect(recovered.surfaceStyle).toBe('frosted');
+  });
+
+  it('persists frosted, crystal, and solid surface styles and normalizes invalid values', async () => {
+    expect(normalizeSurfaceStyle('frosted')).toBe('frosted');
+    expect(normalizeSurfaceStyle('crystal')).toBe('crystal');
+    expect(normalizeSurfaceStyle('solid')).toBe('solid');
+    expect(normalizeSurfaceStyle('unknown')).toBe('frosted');
+    expect(normalizeSurfaceStyle(undefined)).toBe('frosted');
+
+    const store = new SettingsStore(tempRoot);
+    const initial = await store.load();
+    expect(initial.surfaceStyle).toBe('frosted');
+
+    for (const style of ['crystal', 'solid', 'frosted'] as const) {
+      const saved = await store.save({ ...initial, surfaceStyle: style });
+      expect(saved.surfaceStyle).toBe(style);
+      const reloaded = await store.load();
+      expect(reloaded.surfaceStyle).toBe(style);
+    }
   });
 });
 
