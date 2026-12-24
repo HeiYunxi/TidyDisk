@@ -1,6 +1,13 @@
 import fs from 'fs';
 import path from 'path';
-import { AccentColor, AppSettings, SurfaceStyle, ThemeMode } from './types';
+import {
+  AccentColor,
+  AppSettings,
+  SurfaceStyle,
+  TerminalCommandCategory,
+  TerminalCommandPreset,
+  ThemeMode,
+} from './types';
 
 export const PET_OPACITY_MIN = 0.45;
 export const PET_OPACITY_MAX = 1.0;
@@ -63,7 +70,39 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   whitelistPaths: [],
   customCleanerRules: [],
+  customTerminalCommands: [],
 };
+
+const VALID_TERMINAL_CATEGORIES = new Set<TerminalCommandCategory>([
+  'system',
+  'network',
+  'dev',
+  'process',
+  'custom',
+]);
+
+function normalizeCustomTerminalCommands(value: unknown): TerminalCommandPreset[] {
+  if (!Array.isArray(value)) return [];
+  const result: TerminalCommandPreset[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue;
+    const raw = item as Partial<TerminalCommandPreset>;
+    const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+    const name = typeof raw.name === 'string' ? raw.name.trim() : '';
+    const command = typeof raw.command === 'string' ? raw.command.trim() : '';
+    if (!id || !name || !command) continue;
+    const category: TerminalCommandCategory =
+      raw.category && VALID_TERMINAL_CATEGORIES.has(raw.category) ? raw.category : 'custom';
+    result.push({
+      id,
+      name,
+      command,
+      category,
+      builtin: false,
+    });
+  }
+  return result;
+}
 
 function normalizeSettings(parsed: Partial<AppSettings>): AppSettings {
   return {
@@ -89,6 +128,7 @@ function normalizeSettings(parsed: Partial<AppSettings>): AppSettings {
     customCleanerRules: Array.isArray(parsed.customCleanerRules)
       ? parsed.customCleanerRules
       : [],
+    customTerminalCommands: normalizeCustomTerminalCommands(parsed.customTerminalCommands),
   };
 }
 
