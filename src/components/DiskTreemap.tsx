@@ -14,26 +14,26 @@ export interface TreemapRect<T = FileNode> {
 
 /** Curated studio palette: harmonious hues with high contrast for white labels */
 const STUDIO_DIRECTORY_PALETTE: Array<{ top: string; bottom: string; solid: string }> = [
-  { top: '#4f46e5', bottom: '#3730a3', solid: '#4338ca' }, // Indigo
-  { top: '#0284c7', bottom: '#0369a1', solid: '#0284c7' }, // Sky / Cyan-Blue
-  { top: '#7c3aed', bottom: '#5b21b6', solid: '#6d28d9' }, // Violet
+  { top: '#0284c7', bottom: '#0369a1', solid: '#0284c7' }, // Ocean Blue
+  { top: '#0891b2', bottom: '#0e7490', solid: '#0891b2' }, // Glacial Cyan
   { top: '#0d9488', bottom: '#0f766e', solid: '#0d9488' }, // Teal
   { top: '#059669', bottom: '#047857', solid: '#059669' }, // Emerald
+  { top: '#2563eb', bottom: '#1d4ed8', solid: '#2563eb' }, // Cobalt Blue
   { top: '#d97706', bottom: '#b45309', solid: '#d97706' }, // Warm Amber
-  { top: '#e11d48', bottom: '#be123c', solid: '#e11d48' }, // Rose
-  { top: '#475569', bottom: '#334155', solid: '#475569' }, // Slate Blue
-  { top: '#2563eb', bottom: '#1d4ed8', solid: '#2563eb' }, // Cobalt
-  { top: '#9333ea', bottom: '#7e22ce', solid: '#9333ea' }, // Purple
-  { top: '#0891b2', bottom: '#0e7490', solid: '#0891b2' }, // Cyan
   { top: '#ea580c', bottom: '#c2410c', solid: '#ea580c' }, // Burnt Orange
+  { top: '#e11d48', bottom: '#be123c', solid: '#e11d48' }, // Coral Rose
+  { top: '#475569', bottom: '#334155', solid: '#475569' }, // Slate
+  { top: '#0ea5e9', bottom: '#0284c7', solid: '#0ea5e9' }, // Sky Blue
+  { top: '#16a34a', bottom: '#15803d', solid: '#16a34a' }, // Forest Green
+  { top: '#ca8a04', bottom: '#a16207', solid: '#ca8a04' }, // Ochre Gold
 ];
 
 const STUDIO_FILE_CATEGORY_COLORS: Record<FileCategory, string> = {
-  videos: '#4f46e5',
+  videos: '#0284c7',
   images: '#db2777',
   installers: '#d97706',
-  archives: '#7c3aed',
-  documents: '#0284c7',
+  archives: '#0891b2',
+  documents: '#2563eb',
   code: '#059669',
   design: '#e11d48',
   audio: '#0d9488',

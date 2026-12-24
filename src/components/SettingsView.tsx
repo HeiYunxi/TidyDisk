@@ -308,6 +308,52 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </button>
           </div>
         </div>
+
+        <div className="row-between" style={PREF_ROW_STYLE}>
+          <div style={{ paddingRight: 16 }}>
+            <div style={{ fontWeight: 600, fontSize: 13.5 }}>主题强调色</div>
+            <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+              清爽无紫配色方案，实时同步按钮、选中态与毛玻璃极光色温
+            </div>
+          </div>
+          <div className="pill-tabs">
+            {(
+              [
+                { id: 'ocean', label: '极光海蓝', dot: '#0284c7' },
+                { id: 'emerald', label: '翡翠青绿', dot: '#059669' },
+                { id: 'amber', label: '琥珀暖金', dot: '#d97706' },
+                { id: 'graphite', label: '石墨极简', dot: '#475569' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={`pill-tab ${(draft.accentColor ?? 'ocean') === opt.id ? 'active' : ''}`}
+                onClick={() =>
+                  void saveImmediate(
+                    { ...draft, accentColor: opt.id },
+                    `主题强调色已切换为「${opt.label}」`
+                  )
+                }
+              >
+                <span className="row" style={{ gap: 6 }}>
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      width: 9,
+                      height: 9,
+                      borderRadius: '50%',
+                      background: opt.dot,
+                      display: 'inline-block',
+                      boxShadow: `0 0 0 2px ${opt.dot}26`,
+                    }}
+                  />
+                  {opt.label}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
       {/* Section 2: Desktop Pet */}

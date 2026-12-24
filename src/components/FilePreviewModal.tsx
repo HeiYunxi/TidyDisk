@@ -156,9 +156,9 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
                 <span
                   className="badge"
                   style={{
-                    background: 'rgba(99, 102, 241, 0.25)',
-                    color: '#c7d2fe',
-                    border: '1px solid rgba(129, 140, 248, 0.35)',
+                    background: 'rgba(14, 165, 233, 0.24)',
+                    color: '#bae6fd',
+                    border: '1px solid rgba(56, 189, 248, 0.38)',
                   }}
                 >
                   {info.extension.toUpperCase()}
@@ -426,12 +426,12 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
                     width: 68,
                     height: 68,
                     borderRadius: '50%',
-                    background: 'rgba(99, 102, 241, 0.2)',
-                    color: '#a5b4fc',
+                    background: 'rgba(14, 165, 233, 0.2)',
+                    color: '#7dd3fc',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    boxShadow: '0 0 0 8px rgba(99, 102, 241, 0.09)',
+                    boxShadow: '0 0 0 8px rgba(14, 165, 233, 0.09)',
                   }}
                 >
                   <Music size={30} />

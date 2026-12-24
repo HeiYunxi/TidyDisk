@@ -43,6 +43,7 @@ import { DirectoryWatcherService } from '../electron/core/watcherService';
 import {
   clampPetOpacity,
   DEFAULT_SETTINGS,
+  normalizeAccentColor,
   normalizeSurfaceStyle,
   normalizeTheme,
   PET_OPACITY_MAX,
@@ -899,6 +900,19 @@ describe('settings store pet opacity & snap-to-edge defaults/clamping', () => {
       expect(saved.surfaceStyle).toBe(style);
       const reloaded = await store.load();
       expect(reloaded.surfaceStyle).toBe(style);
+    }
+
+    expect(normalizeAccentColor('ocean')).toBe('ocean');
+    expect(normalizeAccentColor('emerald')).toBe('emerald');
+    expect(normalizeAccentColor('amber')).toBe('amber');
+    expect(normalizeAccentColor('graphite')).toBe('graphite');
+    expect(normalizeAccentColor('purple')).toBe('ocean');
+
+    for (const accent of ['emerald', 'amber', 'graphite', 'ocean'] as const) {
+      const saved = await store.save({ ...initial, accentColor: accent });
+      expect(saved.accentColor).toBe(accent);
+      const reloaded = await store.load();
+      expect(reloaded.accentColor).toBe(accent);
     }
   });
 });

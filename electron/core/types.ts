@@ -302,6 +302,8 @@ export type ThemeMode = 'light' | 'dark' | 'system';
 
 export type SurfaceStyle = 'frosted' | 'crystal' | 'solid';
 
+export type AccentColor = 'ocean' | 'emerald' | 'amber' | 'graphite';
+
 export interface AppSettings {
   minimizeToTray: boolean;
   showTrayStats: boolean;
@@ -315,6 +317,7 @@ export interface AppSettings {
   deleteMode: DeleteMode;
   theme: ThemeMode;
   surfaceStyle?: SurfaceStyle;
+  accentColor?: AccentColor;
   aiConfig: AIProviderConfig;
   watchConfig: WatchOrganizeConfig;
   whitelistPaths: string[];

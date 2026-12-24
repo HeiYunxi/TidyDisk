@@ -445,7 +445,7 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
                                 width: `${Math.min(100, app.memoryPercentOfTotal * 2.5)}%`,
                                 background: memHigh
                                   ? 'linear-gradient(90deg, #f59e0b, #d97706)'
-                                  : 'linear-gradient(90deg, #4f46e5, #7c3aed)',
+                                  : 'linear-gradient(90deg, #0284c7, #06b6d4)',
                               }}
                             />
                           </div>

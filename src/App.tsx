@@ -100,6 +100,7 @@ const FALLBACK_SETTINGS: AppSettings = {
   deleteMode: 'trash',
   theme: 'light',
   surfaceStyle: 'frosted',
+  accentColor: 'ocean',
   aiConfig: {
     enabled: false,
     baseUrl: 'https://api.openai.com/v1',
@@ -162,9 +163,11 @@ export function App() {
 
   useEffect(() => {
     const surface = settings.surfaceStyle || 'frosted';
+    const accent = settings.accentColor || 'ocean';
     document.documentElement.setAttribute('data-surface', surface);
+    document.documentElement.setAttribute('data-accent', accent);
     document.documentElement.classList.toggle('is-mac-vibrancy', isMac);
-  }, [settings.surfaceStyle, isMac]);
+  }, [settings.surfaceStyle, settings.accentColor, isMac]);
 
   useEffect(() => {
     const width = sidebarCollapsed ? '68px' : '236px';
