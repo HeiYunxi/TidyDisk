@@ -86,9 +86,9 @@ const PET_EDGE_MARGIN = 6;
 
 function getPetWindowSize(skin: PetSkin): { width: number; height: number } {
   if (skin === 'pill') {
-    return { width: 224, height: 86 };
+    return { width: 228, height: 92 };
   }
-  return { width: 210, height: 204 };
+  return { width: 224, height: 204 };
 }
 
 function clampPetPositionToWorkArea(
