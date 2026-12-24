@@ -279,7 +279,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
               onKeyDown={(e) => {
                 if (e.key === 'Enter') void executeSearch();
               }}
-              placeholder="输入文件名关键词（支持空格多词如「合同 2026」或通配符 *.pdf）..."
+              placeholder="搜索文件名或通配符，如 *.pdf"
             />
             {keyword ? (
               <button
@@ -510,9 +510,9 @@ export const SearchView: React.FC<SearchViewProps> = ({
           <div
             aria-hidden="true"
             style={{
-              width: 60,
-              height: 60,
-              borderRadius: 16,
+              width: 56,
+              height: 56,
+              borderRadius: 14,
               background: 'var(--accent-soft)',
               color: 'var(--accent)',
               display: 'flex',
@@ -521,24 +521,20 @@ export const SearchView: React.FC<SearchViewProps> = ({
               marginBottom: 4,
             }}
           >
-            <Search size={28} />
+            <Search size={26} />
           </div>
-          <div style={{ fontWeight: 700, fontSize: 16.5, color: 'var(--text-primary)' }}>
-            极速查找本地文件与文件夹
+          <div style={{ fontWeight: 700, fontSize: 16, color: 'var(--text-primary)' }}>
+            快速查找本地文件
           </div>
-          <div style={{ maxWidth: 480, fontSize: 13, lineHeight: 1.6 }}>
-            支持 macOS Spotlight 毫秒级索引加速与 Windows / 跨平台并行高速扫描。输入文件名关键词、通配符（如{' '}
-            <span className="mono">*.pdf</span>）或直接选择筛选条件即可瞬间定位。
-          </div>
-          <div className="row-wrap" style={{ justifyContent: 'center', marginTop: 6, gap: 6 }}>
+          <div className="row-wrap" style={{ justifyContent: 'center', marginTop: 8, gap: 6 }}>
             {['*.pdf', '*.dmg', '截图', '2026'].map((sample) => (
               <button
                 key={sample}
                 type="button"
-                className="btn btn-sm"
+                className="btn btn-sm mono"
                 onClick={() => setKeyword(sample)}
               >
-                试试 {sample}
+                {sample}
               </button>
             ))}
           </div>
@@ -549,7 +545,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
         <div className="card empty-state" style={{ padding: '52px 24px' }}>
           <RefreshCw size={26} className="spin" color="var(--accent)" aria-hidden="true" />
           <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-            正在高速检索文件...
+            正在搜索...
           </div>
         </div>
       )}
@@ -571,11 +567,11 @@ export const SearchView: React.FC<SearchViewProps> = ({
             <div className="row-wrap" style={{ gap: 8 }}>
               <strong style={{ fontSize: 13.5 }}>找到 {result.items.length} 项</strong>
               {result.truncated && (
-                <span className="badge badge-moderate">仅展示前 200 项，建议缩小范围</span>
+                <span className="badge badge-moderate">仅显示前 200 项</span>
               )}
               <span className="badge badge-info">
                 <Zap size={11} aria-hidden="true" />
-                {result.engine === 'spotlight' ? 'Spotlight 极速索引' : '并行目录高速扫描'}
+                {result.engine === 'spotlight' ? 'Spotlight' : '并行扫描'}
               </span>
             </div>
             <div className="row" style={{ gap: 10 }}>
@@ -587,7 +583,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                 <button
                   type="button"
                   className={`pill-tab ${displayMode === 'list' ? 'active' : ''}`}
-                  title="列表视图（含缩略图）"
+                  title="列表视图"
                   onClick={() => setDisplayMode('list')}
                 >
                   <span className="row" style={{ gap: 4 }}>
@@ -597,7 +593,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                 <button
                   type="button"
                   className={`pill-tab ${displayMode === 'grid' ? 'active' : ''}`}
-                  title="网格画廊视图"
+                  title="网格视图"
                   onClick={() => setDisplayMode('grid')}
                 >
                   <span className="row" style={{ gap: 4 }}>
@@ -612,11 +608,18 @@ export const SearchView: React.FC<SearchViewProps> = ({
             <div className="empty-state" style={{ padding: '48px 24px' }}>
               <Search size={28} aria-hidden="true" />
               <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                没有找到匹配的文件
+                未找到匹配文件
               </div>
-              <div className="muted" style={{ fontSize: 12.5 }}>
-                试试简化关键词、切换查找范围或放宽筛选条件
-              </div>
+              {activeFilterCount > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ marginTop: 6 }}
+                  onClick={resetFilters}
+                >
+                  重置筛选
+                </button>
+              )}
             </div>
           ) : displayMode === 'list' ? (
             <div style={{ overflowX: 'auto' }}>

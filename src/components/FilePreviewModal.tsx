@@ -111,8 +111,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
       onClick={onClose}
       style={{
         padding: 20,
-        background: 'rgba(7, 10, 18, 0.84)',
-        backdropFilter: 'blur(14px)',
+        background: 'rgba(9, 13, 20, 0.88)',
       }}
     >
       <div
@@ -126,20 +125,19 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
           flexDirection: 'column',
           padding: 0,
           overflow: 'hidden',
-          borderRadius: 18,
-          background: '#0b101c',
-          border: '1px solid rgba(255, 255, 255, 0.12)',
-          boxShadow: '0 24px 70px rgba(0, 0, 0, 0.65)',
+          borderRadius: 14,
+          background: '#0d1117',
+          border: '1px solid rgba(255, 255, 255, 0.1)',
+          boxShadow: '0 16px 40px rgba(0, 0, 0, 0.45)',
         }}
       >
-        {/* Floating Frosted Cinema Header Bar */}
+        {/* Flat Dark Header Bar */}
         <div
           className="row-between"
           style={{
             padding: '12px 16px',
-            borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
-            background: 'rgba(15, 22, 38, 0.82)',
-            backdropFilter: 'blur(14px)',
+            borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+            background: '#131a23',
             flexShrink: 0,
             gap: 12,
           }}
@@ -292,10 +290,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
             position: 'relative',
             minHeight: 0,
             display: 'flex',
-            background:
-              info?.kind === 'text'
-                ? 'var(--bg-app)'
-                : 'radial-gradient(circle at 50% 45%, #131c31 0%, #070b14 100%)',
+            background: info?.kind === 'text' ? 'var(--bg-app)' : '#0d1117',
           }}
         >
           {/* Prev / Next Arrows anchored inside the modal stage */}
@@ -311,14 +306,12 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
                 left: 16,
                 top: '50%',
                 transform: 'translateY(-50%)',
-                width: 42,
-                height: 42,
+                width: 40,
+                height: 40,
                 borderRadius: '50%',
-                background: 'rgba(15, 23, 42, 0.64)',
-                backdropFilter: 'blur(10px)',
+                background: '#131a23',
                 color: '#f8fafc',
-                border: '1px solid rgba(255, 255, 255, 0.18)',
-                boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
+                border: '1px solid rgba(255, 255, 255, 0.14)',
                 zIndex: 10,
               }}
             >
@@ -337,14 +330,12 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
                 right: 16,
                 top: '50%',
                 transform: 'translateY(-50%)',
-                width: 42,
-                height: 42,
+                width: 40,
+                height: 40,
                 borderRadius: '50%',
-                background: 'rgba(15, 23, 42, 0.64)',
-                backdropFilter: 'blur(10px)',
+                background: '#131a23',
                 color: '#f8fafc',
-                border: '1px solid rgba(255, 255, 255, 0.18)',
-                boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
+                border: '1px solid rgba(255, 255, 255, 0.14)',
                 zIndex: 10,
               }}
             >
@@ -365,7 +356,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
             {loading && (
               <div style={{ color: '#cbd5e1', textAlign: 'center' }} className="stack-sm">
                 <RefreshCw size={28} className="spin" style={{ margin: '0 auto' }} aria-hidden="true" />
-                <div style={{ fontSize: 13 }}>正在加载预览...</div>
+                <div style={{ fontSize: 13 }}>加载中...</div>
               </div>
             )}
 
@@ -381,7 +372,6 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
                   objectFit: 'contain',
                   borderRadius: 8,
                   cursor: zoomed ? 'zoom-out' : 'zoom-in',
-                  boxShadow: '0 18px 48px rgba(0, 0, 0, 0.55)',
                 }}
               />
             )}
@@ -400,7 +390,6 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
                   borderRadius: 10,
                   background: '#000',
                   outline: 'none',
-                  boxShadow: '0 18px 48px rgba(0, 0, 0, 0.55)',
                 }}
               />
             )}
@@ -409,32 +398,30 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
               <div
                 className="stack-md"
                 style={{
-                  width: 440,
+                  width: 420,
                   maxWidth: '100%',
                   alignItems: 'center',
                   textAlign: 'center',
-                  padding: 32,
-                  borderRadius: 18,
-                  background: 'rgba(20, 29, 48, 0.85)',
-                  border: '1px solid rgba(255, 255, 255, 0.12)',
-                  boxShadow: '0 18px 48px rgba(0, 0, 0, 0.45)',
+                  padding: 28,
+                  borderRadius: 14,
+                  background: '#131a23',
+                  border: '1px solid rgba(255, 255, 255, 0.1)',
                 }}
               >
                 <div
                   aria-hidden="true"
                   style={{
-                    width: 68,
-                    height: 68,
+                    width: 60,
+                    height: 60,
                     borderRadius: '50%',
-                    background: 'rgba(14, 165, 233, 0.2)',
+                    background: 'rgba(14, 165, 233, 0.18)',
                     color: '#7dd3fc',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    boxShadow: '0 0 0 8px rgba(14, 165, 233, 0.09)',
                   }}
                 >
-                  <Music size={30} />
+                  <Music size={28} />
                 </div>
                 <div style={{ fontWeight: 650, wordBreak: 'break-all', color: '#f8fafc', fontSize: 15 }}>
                   {info.name}
@@ -472,7 +459,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
               >
                 {info.truncated && (
                   <div className="banner banner-info" style={{ marginBottom: 12 }}>
-                    <span>文件较大，当前仅预览前 64 KB 内容，可点击右上角“打开”查看全文。</span>
+                    <span>仅预览前 64 KB，点击「打开」查看全文。</span>
                   </div>
                 )}
                 <pre
@@ -495,22 +482,22 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
               <div
                 className="stack-sm"
                 style={{
-                  maxWidth: 420,
+                  maxWidth: 380,
                   textAlign: 'center',
                   alignItems: 'center',
-                  padding: 32,
-                  borderRadius: 16,
-                  background: 'rgba(20, 29, 48, 0.85)',
-                  border: '1px solid rgba(255, 255, 255, 0.12)',
+                  padding: 28,
+                  borderRadius: 14,
+                  background: '#131a23',
+                  border: '1px solid rgba(255, 255, 255, 0.1)',
                   color: '#f8fafc',
                 }}
               >
                 <div
                   aria-hidden="true"
                   style={{
-                    width: 56,
-                    height: 56,
-                    borderRadius: '50%',
+                    width: 52,
+                    height: 52,
+                    borderRadius: 12,
                     background: 'rgba(255, 255, 255, 0.08)',
                     color: '#94a3b8',
                     display: 'flex',
@@ -518,22 +505,20 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
                     justifyContent: 'center',
                   }}
                 >
-                  <FileText size={26} />
+                  <FileText size={24} />
                 </div>
-                <div style={{ fontWeight: 650, fontSize: 15 }}>暂不支持内置预览此格式</div>
-                <div style={{ fontSize: 12.5, color: '#94a3b8', lineHeight: 1.55 }}>
-                  {mediaError
-                    ? '内置播放器无法解码该媒体编码（如部分 HEVC/ProRes 视频），建议使用系统默认播放器直接打开。'
-                    : info?.error || '你可以使用系统默认应用打开查看该文件。'}
-                </div>
+                <div style={{ fontWeight: 650, fontSize: 15 }}>暂不支持预览此格式</div>
+                {info?.error && !mediaError && (
+                  <div style={{ fontSize: 12.5, color: '#94a3b8' }}>{info.error}</div>
+                )}
                 <button
                   type="button"
                   className="btn btn-primary"
-                  style={{ marginTop: 8 }}
+                  style={{ marginTop: 6 }}
                   onClick={() => void window.tidyApi.openPath(targetPath)}
                 >
                   <ExternalLink size={14} aria-hidden="true" />
-                  用系统默认应用打开
+                  用默认应用打开
                 </button>
               </div>
             )}

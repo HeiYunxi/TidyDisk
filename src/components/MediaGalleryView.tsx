@@ -45,23 +45,23 @@ interface MediaGalleryViewProps {
 const SCOPE_OPTIONS: Array<{ id: MediaScope; label: string; tip: string }> = [
   {
     id: 'common-all',
-    label: '全部常用目录',
-    tip: '扫描图片、影片、下载、桌面、文稿及系统照片图库原图（自动排除缓存副本）',
+    label: '全部常用',
+    tip: '图片、影片、下载、桌面、文稿与相册原图',
   },
   {
     id: 'common-no-photos',
-    label: '散落目录（不含相册）',
-    tip: '扫描下载、桌面、文稿、图片、影片中的散落文件，跳过 Photos Library',
+    label: '散落目录',
+    tip: '不含系统相册图库',
   },
   {
     id: 'home',
-    label: '全用户目录 (~)',
-    tip: '递归扫描整个用户主目录（跳过系统 Library/AppData、node_modules 与隐藏目录）',
+    label: '用户目录 (~)',
+    tip: '扫描整个用户主目录',
   },
   {
     id: 'custom',
     label: '自定义目录',
-    tip: '选择任意本地文件夹或外接硬盘平铺扫描其中全部图片与视频',
+    tip: '选择任意目录扫描',
   },
 ];
 
@@ -339,9 +339,7 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
             onClick={() => setInspectedItem(item)}
             onDoubleClick={() => openLightbox(item)}
             style={{
-              boxShadow: isInspected
-                ? '0 0 0 2px var(--accent), var(--shadow-md)'
-                : undefined,
+              boxShadow: isInspected ? '0 0 0 2px var(--accent)' : undefined,
             }}
           >
             <FileThumbnail
@@ -557,8 +555,8 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
     >
       <FolderDropOverlay
         visible={isDragging}
-        title="松开鼠标以载入目录 / 文件所在路径"
-        subtitle="拖入任意文件夹或文件，立即在画廊中扫描展示其中图片与视频"
+        title="松开以扫描媒体"
+        subtitle="拖入文件夹加载图片与视频"
       />
 
       {/* Streamlined 2-Row Command Card */}
@@ -890,7 +888,7 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
         <div className="card empty-state" style={{ padding: '56px 24px' }}>
           <RefreshCw size={28} className="spin" color="var(--accent)" aria-hidden="true" />
           <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-            正在跨目录汇总你的全部图片与视频...
+            正在扫描媒体文件...
           </div>
         </div>
       )}
@@ -901,9 +899,9 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
           <div
             aria-hidden="true"
             style={{
-              width: 58,
-              height: 58,
-              borderRadius: 16,
+              width: 56,
+              height: 56,
+              borderRadius: 14,
               background: 'var(--accent-soft)',
               color: 'var(--accent)',
               display: 'flex',
@@ -912,13 +910,10 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
               marginBottom: 4,
             }}
           >
-            <ImageIcon size={28} />
+            <ImageIcon size={26} />
           </div>
           <div style={{ fontWeight: 700, fontSize: 16, color: 'var(--text-primary)' }}>
-            当前筛选条件下没有找到图片或视频
-          </div>
-          <div className="muted" style={{ fontSize: 12.5, maxWidth: 440, lineHeight: 1.55 }}>
-            可以切换上方的扫描范围（如「全用户目录」或「自定义目录」），或重置当前筛选条件重新查看。
+            暂无匹配媒体
           </div>
           <div className="row" style={{ gap: 8, marginTop: 8 }}>
             {hasActiveFilters && (
@@ -931,7 +926,7 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
                   setKeyword('');
                 }}
               >
-                重置筛选条件
+                重置筛选
               </button>
             )}
             <button
@@ -940,7 +935,7 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
               onClick={() => void handleSelectScope('custom')}
             >
               <FolderSearch size={14} aria-hidden="true" />
-              选择自定义目录扫描
+              选择目录
             </button>
           </div>
         </div>
@@ -1001,12 +996,12 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
         </>
       )}
 
-      {/* Sleek Frosted Bottom Inspector Bar */}
+      {/* Flat Bottom Inspector Bar */}
       {inspectedItem && (
         <div
           className="media-inspector-bar"
           style={{
-            backdropFilter: 'blur(14px)',
+            background: 'var(--bg-card)',
             padding: '11px 16px',
           }}
         >
@@ -1033,13 +1028,6 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
                 <span className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
                   {formatBytes(inspectedItem.size)} · {formatDateTime(inspectedItem.modifiedAt)}
                 </span>
-                <span
-                  className="badge badge-neutral"
-                  style={{ fontSize: 10.5, fontWeight: 600 }}
-                  title="按下空格键快速全屏预览"
-                >
-                  Space 预览
-                </span>
               </div>
               <div
                 className="mono muted truncate"
@@ -1055,6 +1043,7 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
             <button
               type="button"
               className="btn btn-sm btn-primary"
+              title="全屏预览 (Space)"
               onClick={() => openLightbox(inspectedItem)}
             >
               <Eye size={13} aria-hidden="true" />

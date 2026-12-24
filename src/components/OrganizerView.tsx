@@ -18,9 +18,7 @@ import {
   RefreshCw,
   RotateCcw,
   Settings,
-  ShieldCheck,
   Sparkles,
-  UploadCloud,
 } from 'lucide-react';
 import type {
   AIProviderConfig,
@@ -44,10 +42,10 @@ interface OrganizerViewProps {
 }
 
 const WATCH_DEBOUNCE_OPTIONS = [
-  { value: 3, label: '3 秒（极速响应）' },
+  { value: 3, label: '3 秒' },
   { value: 5, label: '5 秒（推荐）' },
-  { value: 15, label: '15 秒（适合大文件下载）' },
-  { value: 30, label: '30 秒（宽松等待）' },
+  { value: 15, label: '15 秒' },
+  { value: 30, label: '30 秒' },
 ];
 
 const STRATEGIES: Array<{
@@ -60,32 +58,32 @@ const STRATEGIES: Array<{
 }> = [
   {
     id: 'by-type',
-    title: '按文件类型分类',
-    desc: '自动归类为图片、视频、文档、压缩包、安装包、代码等目录',
+    title: '按文件类型',
+    desc: '图片 / 文档 / 安装包等',
     iconBg: 'var(--accent-soft)',
     iconColor: 'var(--accent)',
     icon: <FolderKanban size={17} aria-hidden="true" />,
   },
   {
     id: 'by-date',
-    title: '按修改时间归档',
-    desc: '按年份或年月文件夹归档，适合素材库与历史文件整理',
+    title: '按修改时间',
+    desc: '按年或年月归档',
     iconBg: 'var(--success-soft)',
     iconColor: 'var(--success)',
     icon: <Calendar size={17} aria-hidden="true" />,
   },
   {
     id: 'by-type-date',
-    title: '类型 + 时间组合',
-    desc: '例如「图片/2026-12」「文档/2026-12」，层级清晰',
+    title: '类型 + 时间',
+    desc: '如 图片/2026-12',
     iconBg: 'var(--warning-soft)',
     iconColor: 'var(--warning)',
     icon: <Layers size={17} aria-hidden="true" />,
   },
   {
     id: 'ai-smart',
-    title: 'AI 语义智能整理',
-    desc: '调用已配置的 OpenAI 兼容模型（仅传文件名元数据）智能分类',
+    title: 'AI 智能分类',
+    desc: '按文件名语义归类',
     iconBg: 'var(--accent-soft)',
     iconColor: 'var(--accent)',
     icon: <Bot size={17} aria-hidden="true" />,
@@ -381,42 +379,36 @@ export const OrganizerView: React.FC<OrganizerViewProps> = ({
     <div className="stack-md drop-zone-container" {...dropProps}>
       <FolderDropOverlay
         visible={isDragging}
-        title="松开鼠标以载入目录 / 文件所在路径"
-        subtitle="拖入任意文件夹或文件，立即生成整理预览方案"
+        title="松开以预览整理"
+        subtitle="拖入文件夹即可生成整理方案"
       />
 
       {/* Step-Flow Header Strip */}
       <div
-        className="card row-between"
-        style={{ padding: '12px 18px', flexWrap: 'wrap', gap: 12 }}
+        className="card row-wrap"
+        style={{ padding: '11px 18px', gap: 10 }}
       >
-        <div className="row-wrap" style={{ gap: 10 }}>
-          <div className="row" style={{ gap: 7, fontSize: 12.5 }}>
-            <span style={STEP_BADGE_STYLE(Boolean(targetDir))}>1</span>
-            <span style={{ fontWeight: targetDir ? 600 : 500 }}>选择整理目录</span>
-          </div>
-          <ArrowRight size={13} className="muted" aria-hidden="true" />
-          <div className="row" style={{ gap: 7, fontSize: 12.5 }}>
-            <span style={STEP_BADGE_STYLE(Boolean(targetDir))}>2</span>
-            <span style={{ fontWeight: 600 }}>整理策略 & AI</span>
-          </div>
-          <ArrowRight size={13} className="muted" aria-hidden="true" />
-          <div className="row" style={{ gap: 7, fontSize: 12.5 }}>
-            <span style={STEP_BADGE_STYLE(hasPreview)}>3</span>
-            <span style={{ fontWeight: hasPreview ? 650 : 500, color: hasPreview ? 'var(--accent)' : undefined }}>
-              预览变更计划
-            </span>
-          </div>
-          <ArrowRight size={13} className="muted" aria-hidden="true" />
-          <div className="row" style={{ gap: 7, fontSize: 12.5 }}>
-            <span style={STEP_BADGE_STYLE(history.length > 0)}>4</span>
-            <span style={{ fontWeight: 500 }}>执行与一键撤销</span>
-          </div>
+        <div className="row" style={{ gap: 7, fontSize: 12.5 }}>
+          <span style={STEP_BADGE_STYLE(Boolean(targetDir))}>1</span>
+          <span style={{ fontWeight: targetDir ? 600 : 500 }}>选目录</span>
         </div>
-        <span className="row muted" style={{ fontSize: 11.5, gap: 5 }}>
-          <UploadCloud size={13} aria-hidden="true" />
-          支持拖入文件夹直接预览
-        </span>
+        <ArrowRight size={13} className="muted" aria-hidden="true" />
+        <div className="row" style={{ gap: 7, fontSize: 12.5 }}>
+          <span style={STEP_BADGE_STYLE(Boolean(targetDir))}>2</span>
+          <span style={{ fontWeight: 600 }}>选策略</span>
+        </div>
+        <ArrowRight size={13} className="muted" aria-hidden="true" />
+        <div className="row" style={{ gap: 7, fontSize: 12.5 }}>
+          <span style={STEP_BADGE_STYLE(hasPreview)}>3</span>
+          <span style={{ fontWeight: hasPreview ? 650 : 500, color: hasPreview ? 'var(--accent)' : undefined }}>
+            预览方案
+          </span>
+        </div>
+        <ArrowRight size={13} className="muted" aria-hidden="true" />
+        <div className="row" style={{ gap: 7, fontSize: 12.5 }}>
+          <span style={STEP_BADGE_STYLE(history.length > 0)}>4</span>
+          <span style={{ fontWeight: 500 }}>执行 / 撤销</span>
+        </div>
       </div>
 
       {/* Step 1 & 2: Target Directory & Strategy Configuration */}
@@ -443,7 +435,7 @@ export const OrganizerView: React.FC<OrganizerViewProps> = ({
                   setTargetDir(e.target.value);
                   setPlan(null);
                 }}
-                placeholder="选择要整理的目录（推荐：下载 Downloads 或 桌面 Desktop）"
+                placeholder="输入或选择要整理的目录..."
               />
             </div>
             <button
@@ -467,7 +459,7 @@ export const OrganizerView: React.FC<OrganizerViewProps> = ({
               ) : (
                 <Eye size={15} aria-hidden="true" />
               )}
-              {planning ? '正在生成方案...' : '预览整理方案 (Dry-run)'}
+              {planning ? '生成中...' : '预览方案'}
             </button>
           </div>
 
@@ -600,7 +592,7 @@ export const OrganizerView: React.FC<OrganizerViewProps> = ({
                 checked={ignoreHidden}
                 onChange={(e) => setIgnoreHidden(e.target.checked)}
               />
-              <span>忽略隐藏文件 (.DS_Store 等)</span>
+              <span>忽略隐藏文件</span>
             </label>
 
             <label className="row" style={{ fontSize: 12.5, cursor: 'pointer' }}>
@@ -609,22 +601,21 @@ export const OrganizerView: React.FC<OrganizerViewProps> = ({
                 checked={skipActiveDownloads}
                 onChange={(e) => setSkipActiveDownloads(e.target.checked)}
               />
-              <span>跳过下载中临时文件 (.crdownload / .part)</span>
+              <span>跳过下载中文件</span>
             </label>
           </div>
 
           {strategy === 'ai-smart' && (
             <button type="button" className="btn btn-sm" onClick={onOpenSettings}>
               <Settings size={13} aria-hidden="true" />
-              {aiConfig.enabled ? `AI 已启用 (${aiConfig.model})` : '前往配置 AI 模型接口'}
+              {aiConfig.enabled ? `AI：${aiConfig.model}` : '配置 AI 接口'}
             </button>
           )}
         </div>
 
         <details>
           <summary className="muted" style={{ cursor: 'pointer', fontSize: 12.5 }}>
-            高级：自定义扩展名映射规则（可选，每行一条如{' '}
-            <span className="mono">.pdf = 电子书与合同</span>）
+            自定义扩展名映射
           </summary>
           <textarea
             className="textarea mono"
@@ -838,22 +829,9 @@ export const OrganizerView: React.FC<OrganizerViewProps> = ({
             </div>
             <div>
               <div className="row-wrap" style={{ gap: 8 }}>
-                <strong style={{ fontSize: 14.5 }}>自动监听整理守护</strong>
+                <strong style={{ fontSize: 14.5 }}>自动监听整理</strong>
                 {watchStatus.running ? (
-                  <span className="badge badge-safe">
-                    <span
-                      aria-hidden="true"
-                      style={{
-                        width: 7,
-                        height: 7,
-                        borderRadius: '50%',
-                        background: 'var(--success)',
-                        boxShadow: '0 0 0 3px var(--success-soft)',
-                        display: 'inline-block',
-                      }}
-                    />
-                    实时运行中
-                  </span>
+                  <span className="badge badge-safe">运行中</span>
                 ) : (
                   <span className="badge badge-neutral">未开启</span>
                 )}
@@ -861,7 +839,7 @@ export const OrganizerView: React.FC<OrganizerViewProps> = ({
                   className="badge badge-info"
                   style={{ fontVariantNumeric: 'tabular-nums' }}
                 >
-                  已自动整理 {watchStatus.totalAutoMoved} 个文件
+                  已整理 {watchStatus.totalAutoMoved} 个
                 </span>
               </div>
               {watchStatus.lastRunAt && (
@@ -869,27 +847,22 @@ export const OrganizerView: React.FC<OrganizerViewProps> = ({
                   className="muted"
                   style={{ fontSize: 11.5, marginTop: 2, fontVariantNumeric: 'tabular-nums' }}
                 >
-                  上次自动归类：{formatDateTime(watchStatus.lastRunAt)}
+                  上次运行：{formatDateTime(watchStatus.lastRunAt)}
                 </div>
               )}
             </div>
           </div>
 
-          <div className="row" style={{ gap: 8 }}>
-            <span className="muted" style={{ fontSize: 12.5 }}>
-              {watchStatus.running ? '守护已开启' : '开启实时守护'}
-            </span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={watchStatus.running}
-              aria-label="开启或停止目录自动监听整理守护"
-              className={`switch ${watchStatus.running ? 'on' : ''}`}
-              disabled={watchSaving}
-              onClick={handleWatchToggle}
-              title="开启或停止目录自动监听整理守护"
-            />
-          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={watchStatus.running}
+            aria-label="开启或停止自动监听整理"
+            className={`switch ${watchStatus.running ? 'on' : ''}`}
+            disabled={watchSaving}
+            onClick={handleWatchToggle}
+            title="开启或停止自动监听整理"
+          />
         </div>
 
         <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
@@ -906,7 +879,7 @@ export const OrganizerView: React.FC<OrganizerViewProps> = ({
                 void applyWatchConfig({ ...watchDraft, enabled: true });
               }
             }}
-            placeholder="选择自动监听的目录（默认：下载 Downloads）"
+            placeholder="选择监听目录..."
           />
           <button
             type="button"
@@ -915,7 +888,7 @@ export const OrganizerView: React.FC<OrganizerViewProps> = ({
             disabled={watchSaving}
           >
             <FolderSearch size={15} aria-hidden="true" />
-            选择监听目录
+            选择目录
           </button>
           {targetDir && targetDir !== watchDraft.targetDir && (
             <button
@@ -932,11 +905,11 @@ export const OrganizerView: React.FC<OrganizerViewProps> = ({
         <div className="row-wrap" style={{ gap: 14 }}>
           <div className="row" style={{ gap: 6 }}>
             <span className="muted" style={{ fontSize: 12.5 }}>
-              整理策略：
+              策略：
             </span>
             <select
               className="select"
-              style={{ width: 165, padding: '6px 10px' }}
+              style={{ width: 150, padding: '6px 10px' }}
               value={watchDraft.strategy}
               disabled={watchSaving}
               onChange={(e) =>
@@ -945,16 +918,16 @@ export const OrganizerView: React.FC<OrganizerViewProps> = ({
                 })
               }
             >
-              <option value="by-type">按文件类型分类</option>
-              <option value="by-date">按修改时间归档</option>
-              <option value="by-type-date">类型 + 时间组合</option>
+              <option value="by-type">按文件类型</option>
+              <option value="by-date">按修改时间</option>
+              <option value="by-type-date">类型 + 时间</option>
             </select>
           </div>
 
           {(watchDraft.strategy === 'by-date' || watchDraft.strategy === 'by-type-date') && (
             <div className="row" style={{ gap: 6 }}>
               <span className="muted" style={{ fontSize: 12.5 }}>
-                时间粒度：
+                粒度：
               </span>
               <select
                 className="select"
@@ -976,11 +949,11 @@ export const OrganizerView: React.FC<OrganizerViewProps> = ({
           <div className="row" style={{ gap: 6 }}>
             <Clock size={14} className="muted" aria-hidden="true" />
             <span className="muted" style={{ fontSize: 12.5 }}>
-              防抖延迟：
+              防抖：
             </span>
             <select
               className="select"
-              style={{ width: 188, padding: '6px 10px' }}
+              style={{ width: 130, padding: '6px 10px' }}
               value={watchDraft.debounceSeconds}
               disabled={watchSaving}
               onChange={(e) =>
@@ -1004,13 +977,6 @@ export const OrganizerView: React.FC<OrganizerViewProps> = ({
             </div>
           </div>
         )}
-
-        <div className="row muted" style={{ fontSize: 12, gap: 6 }}>
-          <ShieldCheck size={14} color="var(--success)" aria-hidden="true" />
-          <span>
-            新文件落盘防抖完成后自动归类，跳过隐藏文件及下载中临时文件（.crdownload / .part），所有批次均可在下方一键撤销。
-          </span>
-        </div>
       </div>
 
       {/* Step 4: History & One-Click Undo */}
@@ -1025,16 +991,13 @@ export const OrganizerView: React.FC<OrganizerViewProps> = ({
         >
           <div className="card-title">
             <History size={16} color="var(--accent)" aria-hidden="true" />
-            整理历史与一键撤销
+            整理历史
           </div>
-          <span className="muted" style={{ fontSize: 12 }}>
-            所有整理操作均有完整本地回滚记录
-          </span>
         </div>
 
         {history.length === 0 ? (
           <div className="muted" style={{ fontSize: 13, padding: '24px 18px', textAlign: 'center' }}>
-            暂无整理记录。执行一次文件整理后，这里会显示可一键撤销的批次日志。
+            暂无整理记录
           </div>
         ) : (
           <div style={{ overflowX: 'auto' }}>

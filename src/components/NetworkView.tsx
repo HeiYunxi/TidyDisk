@@ -90,6 +90,32 @@ function getLatencyBarPercent(reachable: boolean, latencyMs: number | null): num
   return Math.min(100, Math.max(10, Math.round((latencyMs / 400) * 100)));
 }
 
+function formatConnState(state: string): string {
+  switch (state) {
+    case 'LISTEN':
+      return '监听中';
+    case 'ESTABLISHED':
+      return '已连接';
+    case 'TIME_WAIT':
+      return '等待关闭';
+    case 'CLOSE_WAIT':
+      return '等待断开';
+    case 'SYN_SENT':
+      return '连接中';
+    case 'SYN_RECV':
+      return '握手中';
+    case 'FIN_WAIT1':
+    case 'FIN_WAIT2':
+    case 'FIN_WAIT_1':
+    case 'FIN_WAIT_2':
+      return '关闭中';
+    case 'CLOSED':
+      return '已关闭';
+    default:
+      return state;
+  }
+}
+
 function getStateVisual(
   state: string,
   protocol: 'TCP' | 'UDP'
@@ -281,7 +307,8 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
         (c.remotePort !== null && String(c.remotePort).includes(q)) ||
         c.localAddress.toLowerCase().includes(q) ||
         c.remoteAddress.toLowerCase().includes(q) ||
-        c.state.toLowerCase().includes(q)
+        c.state.toLowerCase().includes(q) ||
+        formatConnState(c.state).includes(q)
       );
     });
   }, [connSnap, connFilter, connMode]);
@@ -428,13 +455,10 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                 height: 8,
                 borderRadius: '50%',
                 background: isOnline ? 'var(--success)' : 'var(--warning)',
-                boxShadow: isOnline
-                  ? '0 0 0 3px rgba(16, 185, 129, 0.25)'
-                  : '0 0 0 3px rgba(245, 158, 11, 0.25)',
                 display: 'inline-block',
               }}
             />
-            <span>{envLoading ? '检测中' : isOnline ? '网络在线' : '未检测到外网网卡'}</span>
+            <span>{envLoading ? '检测中' : isOnline ? '网络在线' : '未连接'}</span>
           </div>
 
           <div className="pill-tabs">
@@ -443,14 +467,14 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
               className={`pill-tab ${subTab === 'overview' ? 'active' : ''}`}
               onClick={() => setSubTab('overview')}
             >
-              环境与连通性
+              网络环境
             </button>
             <button
               type="button"
               className={`pill-tab ${subTab === 'connections' ? 'active' : ''}`}
               onClick={() => setSubTab('connections')}
             >
-              连接与端口抓取
+              连接与端口
               {connSnap && (
                 <span
                   className="mono"
@@ -470,7 +494,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
               className={`pill-tab ${subTab === 'tools' ? 'active' : ''}`}
               onClick={() => setSubTab('tools')}
             >
-              诊断工具箱
+              诊断工具
             </button>
           </div>
 
@@ -492,7 +516,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                 disabled={envLoading}
               >
                 <RefreshCw size={13} className={envLoading ? 'spin' : ''} aria-hidden="true" />
-                刷新环境
+                刷新
               </button>
               <button
                 type="button"
@@ -501,7 +525,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                 disabled={checking}
               >
                 <Activity size={13} className={checking ? 'spin' : ''} aria-hidden="true" />
-                {checking ? '体检中...' : '开始网络体检'}
+                {checking ? '检测中...' : '连通性检测'}
               </button>
             </>
           )}
@@ -512,14 +536,14 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                 type="button"
                 className={`btn btn-sm ${autoRefresh ? 'btn-primary' : ''}`}
                 onClick={() => setAutoRefresh((v) => !v)}
-                title="每 5 秒自动抓取当前活动连接与监听端口"
+                title="每 5 秒自动刷新连接列表"
               >
                 {autoRefresh ? (
                   <Pause size={13} aria-hidden="true" />
                 ) : (
                   <Play size={13} aria-hidden="true" />
                 )}
-                {autoRefresh ? '自动刷新中 (5s)' : '自动刷新'}
+                {autoRefresh ? '自动刷新 (5s)' : '自动刷新'}
               </button>
               <button
                 type="button"
@@ -528,7 +552,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                 disabled={connLoading}
               >
                 <RefreshCw size={13} className={connLoading ? 'spin' : ''} aria-hidden="true" />
-                立即抓取
+                刷新
               </button>
             </>
           )}
@@ -720,12 +744,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                 >
                   <Wifi size={17} />
                 </div>
-                <div>
-                  <div className="card-title">一键连通性体检</div>
-                  <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-                    并发探测 DNS 解析耗时与 TCP 443 握手延迟，快速定位国内外访问异常
-                  </div>
-                </div>
+                <div className="card-title">连通性检测</div>
               </div>
               <button
                 type="button"
@@ -734,7 +753,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                 disabled={checking}
               >
                 <Activity size={13} className={checking ? 'spin' : ''} aria-hidden="true" />
-                {checking ? '正在探测 4 个节点...' : checks ? '重新体检' : '开始网络体检'}
+                {checking ? '检测中...' : checks ? '重新检测' : '开始检测'}
               </button>
             </div>
 
@@ -831,9 +850,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
               </div>
             ) : (
               <div className="net-empty-inline">
-                <span>
-                  点击「开始网络体检」同时测试 Cloudflare DNS、阿里 DNS、GitHub 与百度连通性。
-                </span>
+                <span>点击「开始检测」测试常用节点延迟</span>
               </div>
             )}
           </div>
@@ -850,11 +867,8 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
             >
               <div className="card-title">
                 <Network size={16} color="var(--accent)" aria-hidden="true" />
-                本机网络接口 (Interfaces)
+                本机网络接口
               </div>
-              <span className="muted" style={{ fontSize: 12 }}>
-                点击 IP 或 MAC 地址可一键复制
-              </span>
             </div>
 
             <div style={{ overflowX: 'auto' }}>
@@ -1088,7 +1102,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                 </div>
               ) : (
                 <div className="muted" style={{ fontSize: 13 }}>
-                  当前未检测到系统代理或环境变量代理（HTTP_PROXY / HTTPS_PROXY / ALL_PROXY），所有请求默认直连。
+                  直连模式，未启用代理
                 </div>
               )}
             </div>
@@ -1103,7 +1117,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
           <div className="grid-4" style={{ fontVariantNumeric: 'tabular-nums' }}>
             <div className="card" style={{ padding: '14px 16px' }}>
               <div className="muted" style={{ fontSize: 12 }}>
-                当前抓取连接总数
+                总连接数
               </div>
               <div style={{ fontSize: 22, fontWeight: 800, marginTop: 3 }}>
                 {connStats.total}
@@ -1121,7 +1135,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                   }}
                 />
                 <span className="muted" style={{ fontSize: 12 }}>
-                  本地监听端口 (LISTEN)
+                  监听中
                 </span>
               </div>
               <div
@@ -1147,7 +1161,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                   }}
                 />
                 <span className="muted" style={{ fontSize: 12 }}>
-                  已建立连接 (ESTABLISHED)
+                  已连接
                 </span>
               </div>
               <div
@@ -1163,7 +1177,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
             </div>
             <div className="card" style={{ padding: '14px 16px' }}>
               <div className="muted" style={{ fontSize: 12 }}>
-                涉及活跃进程
+                活跃进程
               </div>
               <div style={{ fontSize: 22, fontWeight: 800, marginTop: 3 }}>
                 {connStats.processCount}
@@ -1251,8 +1265,8 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                   {(
                     [
                       ['all', '全部'],
-                      ['listen', 'LISTEN'],
-                      ['established', 'ESTABLISHED'],
+                      ['listen', '监听中'],
+                      ['established', '已连接'],
                       ['tcp', 'TCP'],
                       ['udp', 'UDP'],
                     ] as Array<[ConnFilterMode, string]>
@@ -1378,7 +1392,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                           )}
                         </td>
                         <td>
-                          <span className={`badge ${stateVis.badgeClass}`}>
+                          <span className={`badge ${stateVis.badgeClass}`} title={conn.state}>
                             <span
                               aria-hidden="true"
                               style={{
@@ -1388,7 +1402,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                                 background: stateVis.dotColor,
                               }}
                             />
-                            {conn.state}
+                            {formatConnState(conn.state)}
                           </span>
                         </td>
                         <td style={{ textAlign: 'right' }}>
@@ -1436,9 +1450,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                         style={{ textAlign: 'center', padding: 36 }}
                         className="muted"
                       >
-                        {connLoading
-                          ? '正在抓取当前网络连接与端口...'
-                          : '没有符合当前筛选条件的连接记录'}
+                        {connLoading ? '正在加载连接...' : '暂无连接记录'}
                       </td>
                     </tr>
                   )}
@@ -1915,48 +1927,46 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
           aria-labelledby="kill-port-title"
           onClick={() => !killing && setPendingKill(null)}
           style={{
-            background: 'rgba(7, 10, 18, 0.62)',
-            backdropFilter: 'blur(8px)',
+            background: 'rgba(9, 13, 20, 0.72)',
           }}
         >
           <div
             className="modal-panel stack-md"
             onClick={(e) => e.stopPropagation()}
             style={{
-              padding: 24,
-              borderRadius: 18,
+              padding: 22,
+              borderRadius: 14,
               border: '1px solid var(--danger)',
             }}
           >
             <div className="row-between" style={{ alignItems: 'flex-start' }}>
-              <div className="row" style={{ gap: 14 }}>
+              <div className="row" style={{ gap: 12 }}>
                 <div
                   aria-hidden="true"
                   style={{
-                    width: 44,
-                    height: 44,
-                    borderRadius: '50%',
+                    width: 40,
+                    height: 40,
+                    borderRadius: 10,
                     background: 'var(--danger-soft)',
                     color: 'var(--danger)',
-                    boxShadow: '0 0 0 5px var(--danger-soft)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     flexShrink: 0,
                   }}
                 >
-                  <AlertTriangle size={21} />
+                  <AlertTriangle size={20} />
                 </div>
                 <div>
                   <h3
                     id="kill-port-title"
-                    style={{ fontWeight: 700, fontSize: 16, margin: 0 }}
+                    style={{ fontWeight: 700, fontSize: 15.5, margin: 0 }}
                   >
-                    确认结束进程并释放端口
+                    结束进程并释放端口
                   </h3>
                   <div
                     className="muted mono"
-                    style={{ fontSize: 12, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}
+                    style={{ fontSize: 12, marginTop: 3, fontVariantNumeric: 'tabular-nums' }}
                   >
                     {pendingKill.processName} · PID {pendingKill.pid} · {pendingKill.protocol}{' '}
                     :{pendingKill.localPort}
@@ -1976,9 +1986,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
             </div>
 
             <div className="banner banner-warning" style={{ fontSize: 12.5 }}>
-              <span>
-                结束进程会立即中断该程序的网络连接并释放占用端口，请确认已保存相关工作。
-              </span>
+              <span>结束进程将中断网络连接并释放端口，请先保存工作。</span>
             </div>
 
             <label
@@ -1986,11 +1994,11 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
               style={{
                 cursor: 'pointer',
                 fontSize: 12.5,
-                padding: '10px 12px',
+                padding: '9px 12px',
                 borderRadius: 10,
                 background: 'var(--bg-subtle)',
                 border: '1px solid var(--border)',
-                gap: 9,
+                gap: 8,
               }}
             >
               <input
@@ -1999,7 +2007,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                 onChange={(e) => setForceKill(e.target.checked)}
                 style={{ accentColor: 'var(--danger)' }}
               />
-              <span>强制结束（SIGKILL / taskkill /F，用于无法正常退出的进程）</span>
+              <span>强制结束进程</span>
             </label>
 
             <div
@@ -2026,7 +2034,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                 disabled={killing}
               >
                 <XCircle size={15} aria-hidden="true" />
-                {killing ? '正在结束...' : forceKill ? '确认强制结束' : '确认结束进程'}
+                {killing ? '结束中...' : forceKill ? '强制结束' : '结束进程'}
               </button>
             </div>
           </div>
