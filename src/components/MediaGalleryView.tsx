@@ -9,12 +9,14 @@ import {
   Film,
   FolderOpen,
   FolderSearch,
+  HardDrive,
   Image as ImageIcon,
   Layers,
   LayoutGrid,
   LayoutList,
   RefreshCw,
   Search,
+  Sparkles,
   Square,
   Trash2,
   X,
@@ -43,12 +45,12 @@ interface MediaGalleryViewProps {
 const SCOPE_OPTIONS: Array<{ id: MediaScope; label: string; tip: string }> = [
   {
     id: 'common-all',
-    label: '常用目录（含相册）',
+    label: '全部常用目录',
     tip: '扫描图片、影片、下载、桌面、文稿及系统照片图库原图（自动排除缓存副本）',
   },
   {
     id: 'common-no-photos',
-    label: '常用目录（不含相册）',
+    label: '散落目录（不含相册）',
     tip: '扫描下载、桌面、文稿、图片、影片中的散落文件，跳过 Photos Library',
   },
   {
@@ -96,9 +98,9 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
 
   // Lightbox & Delete Modal
   const [previewIndex, setPreviewIndex] = useState(-1);
-  const [pendingDeletePaths, setPendingDeletePaths] = useState<Array<{ path: string; size: number }>>(
-    []
-  );
+  const [pendingDeletePaths, setPendingDeletePaths] = useState<
+    Array<{ path: string; size: number }>
+  >([]);
   const [deleting, setDeleting] = useState(false);
 
   const runScan = useCallback(
@@ -197,7 +199,8 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
       if (!inspectedItem || previewIndex >= 0 || pendingDeletePaths.length > 0) return;
       if (!containerRef.current || containerRef.current.offsetParent === null) return;
 
-      const target = (e.target as HTMLElement | null) || (document.activeElement as HTMLElement | null);
+      const target =
+        (e.target as HTMLElement | null) || (document.activeElement as HTMLElement | null);
       if (target) {
         const tag = target.tagName;
         if (
@@ -240,7 +243,8 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
   };
 
   const checkedSummary = useMemo(() => {
-    if (checkedPaths.size === 0 || !result) return { items: [] as Array<{ path: string; size: number }>, bytes: 0 };
+    if (checkedPaths.size === 0 || !result)
+      return { items: [] as Array<{ path: string; size: number }>, bytes: 0 };
     const items: Array<{ path: string; size: number }> = [];
     let bytes = 0;
     for (const item of result.items) {
@@ -319,6 +323,10 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
     }
   };
 
+  const hasActiveFilters = mediaType !== 'all' || minSizeBytes > 0 || keyword.trim().length > 0;
+  const totalCount = result ? result.imageCount + result.videoCount : 0;
+  const totalBytes = result ? result.imageBytes + result.videoBytes : 0;
+
   const renderGridItems = (items: MediaItem[]) => (
     <div className="media-grid">
       {items.map((item) => {
@@ -330,6 +338,11 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
             className={`media-card ${isChecked || isInspected ? 'selected' : ''}`}
             onClick={() => setInspectedItem(item)}
             onDoubleClick={() => openLightbox(item)}
+            style={{
+              boxShadow: isInspected
+                ? '0 0 0 2px var(--accent), var(--shadow-md)'
+                : undefined,
+            }}
           >
             <FileThumbnail
               path={item.path}
@@ -339,19 +352,27 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
               extension={item.extension}
               variant="grid"
             />
-            <span className="media-card-size">{formatBytes(item.size)}</span>
+            <span
+              className="media-card-size"
+              style={{ fontVariantNumeric: 'tabular-nums' }}
+            >
+              {formatBytes(item.size)}
+            </span>
 
-            {/* Top-left multi-select checkbox + preview button */}
-            <div
+            {/* Top-left multi-select checkbox */}
+            <button
+              type="button"
               className={`media-card-check ${isChecked ? 'checked' : ''}`}
+              aria-label={isChecked ? `取消勾选 ${item.name}` : `勾选 ${item.name}`}
+              aria-pressed={isChecked}
               onClick={(e) => {
                 e.stopPropagation();
                 toggleCheck(item.path);
               }}
               title={isChecked ? '取消勾选' : '勾选以便批量清理'}
             >
-              {isChecked ? <Check size={13} strokeWidth={3} /> : null}
-            </div>
+              {isChecked ? <Check size={13} strokeWidth={3} aria-hidden="true" /> : null}
+            </button>
 
             <div
               className="media-card-actions"
@@ -359,25 +380,31 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
               onClick={(e) => e.stopPropagation()}
             >
               <button
+                type="button"
                 className="media-card-action-btn"
-                title="全屏预览"
+                aria-label={`预览 ${item.name}`}
+                title="全屏预览 (Space)"
                 onClick={() => openLightbox(item)}
               >
-                <Eye size={13} />
+                <Eye size={13} aria-hidden="true" />
               </button>
               <button
+                type="button"
                 className="media-card-action-btn"
+                aria-label={`定位 ${item.name}`}
                 title="在访达/资源管理器中查看位置"
                 onClick={() => void window.tidyApi.showItemInFolder(item.path)}
               >
-                <FolderOpen size={13} />
+                <FolderOpen size={13} aria-hidden="true" />
               </button>
               <button
+                type="button"
                 className="media-card-action-btn danger"
+                aria-label={`清理 ${item.name}`}
                 title={deleteMode === 'permanent' ? '彻底删除' : '移入废纸篓'}
                 onClick={() => setPendingDeletePaths([{ path: item.path, size: item.size }])}
               >
-                <Trash2 size={13} />
+                <Trash2 size={13} aria-hidden="true" />
               </button>
             </div>
 
@@ -385,9 +412,25 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
               <div className="media-card-name" title={item.path}>
                 {item.name}
               </div>
-              <div className="media-card-meta">
-                <span className="truncate">{item.sourceLabel}</span>
-                <span>{formatDateTime(item.modifiedAt).slice(0, 10)}</span>
+              <div
+                className="media-card-meta"
+                style={{ fontVariantNumeric: 'tabular-nums' }}
+              >
+                <span
+                  className="truncate"
+                  style={{
+                    padding: '1px 6px',
+                    borderRadius: 5,
+                    background: 'var(--bg-subtle)',
+                    border: '1px solid var(--border)',
+                    color: 'var(--text-secondary)',
+                    fontSize: 10.5,
+                    fontWeight: 550,
+                  }}
+                >
+                  {item.sourceLabel}
+                </span>
+                <span style={{ flexShrink: 0 }}>{formatDateTime(item.modifiedAt).slice(0, 10)}</span>
               </div>
             </div>
           </div>
@@ -397,101 +440,119 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
   );
 
   const renderListItems = (items: MediaItem[]) => (
-    <table className="list-table">
-      <thead>
-        <tr>
-          <th style={{ width: 34 }} />
-          <th>图片 / 视频名称与真实路径</th>
-          <th style={{ width: 110 }}>来源区域</th>
-          <th style={{ width: 95, textAlign: 'right' }}>体积</th>
-          <th style={{ width: 140 }}>修改时间</th>
-          <th style={{ width: 118, textAlign: 'right' }}>操作</th>
-        </tr>
-      </thead>
-      <tbody>
-        {items.map((item) => {
-          const isChecked = checkedPaths.has(item.path);
-          const isInspected = inspectedItem?.path === item.path;
-          return (
-            <tr
-              key={item.path}
-              style={{
-                background: isInspected ? 'var(--bg-active)' : undefined,
-              }}
-              onClick={() => setInspectedItem(item)}
-              onDoubleClick={() => openLightbox(item)}
-            >
-              <td onClick={(e) => e.stopPropagation()}>
-                <input
-                  type="checkbox"
-                  checked={isChecked}
-                  onChange={() => toggleCheck(item.path)}
-                />
-              </td>
-              <td style={{ maxWidth: 420, cursor: 'pointer' }}>
-                <div className="row" style={{ gap: 10 }}>
-                  <FileThumbnail
-                    path={item.path}
-                    name={item.name}
-                    isDirectory={false}
-                    category={item.mediaType === 'image' ? 'images' : 'videos'}
-                    extension={item.extension}
-                    variant="list"
+    <div style={{ overflowX: 'auto' }}>
+      <table className="list-table">
+        <thead>
+          <tr>
+            <th style={{ width: 36 }} />
+            <th>图片 / 视频名称与路径</th>
+            <th style={{ width: 112 }}>来源区域</th>
+            <th style={{ width: 98, textAlign: 'right' }}>体积</th>
+            <th style={{ width: 146 }}>修改时间</th>
+            <th style={{ width: 120, textAlign: 'right' }}>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((item) => {
+            const isChecked = checkedPaths.has(item.path);
+            const isInspected = inspectedItem?.path === item.path;
+            return (
+              <tr
+                key={item.path}
+                style={{
+                  background: isInspected ? 'var(--bg-active)' : undefined,
+                }}
+                onClick={() => setInspectedItem(item)}
+                onDoubleClick={() => openLightbox(item)}
+              >
+                <td onClick={(e) => e.stopPropagation()}>
+                  <input
+                    type="checkbox"
+                    checked={isChecked}
+                    aria-label={`选择 ${item.name}`}
+                    onChange={() => toggleCheck(item.path)}
                   />
-                  <div style={{ minWidth: 0 }}>
-                    <div className="truncate" style={{ fontWeight: 600 }}>
-                      {item.name}
+                </td>
+                <td style={{ maxWidth: 420, cursor: 'pointer' }}>
+                  <div className="row" style={{ gap: 10 }}>
+                    <FileThumbnail
+                      path={item.path}
+                      name={item.name}
+                      isDirectory={false}
+                      category={item.mediaType === 'image' ? 'images' : 'videos'}
+                      extension={item.extension}
+                      variant="list"
+                    />
+                    <div style={{ minWidth: 0 }}>
+                      <div className="truncate" style={{ fontWeight: 600 }}>
+                        {item.name}
+                      </div>
+                      <div className="mono muted truncate">{item.parentDir}</div>
                     </div>
-                    <div className="mono muted truncate">{item.parentDir}</div>
                   </div>
-                </div>
-              </td>
-              <td>
-                <span className="badge badge-neutral">{item.sourceLabel}</span>
-              </td>
-              <td style={{ textAlign: 'right', fontWeight: 650 }}>
-                {formatBytes(item.size)}
-              </td>
-              <td className="muted" style={{ fontSize: 12 }}>
-                {formatDateTime(item.modifiedAt)}
-              </td>
-              <td style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
-                <div className="row" style={{ justifyContent: 'flex-end', gap: 2 }}>
-                  <button
-                    className="btn btn-ghost btn-icon"
-                    title="全屏预览"
-                    onClick={() => openLightbox(item)}
-                  >
-                    <Eye size={14} color="var(--accent)" />
-                  </button>
-                  <button
-                    className="btn btn-ghost btn-icon"
-                    title="查看文件所在位置"
-                    onClick={() => void window.tidyApi.showItemInFolder(item.path)}
-                  >
-                    <FolderOpen size={14} />
-                  </button>
-                  <button
-                    className="btn btn-ghost btn-icon"
-                    title={deleteMode === 'permanent' ? '彻底删除' : '移入废纸篓'}
-                    onClick={() => setPendingDeletePaths([{ path: item.path, size: item.size }])}
-                  >
-                    <Trash2 size={14} color="var(--danger)" />
-                  </button>
-                </div>
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+                </td>
+                <td>
+                  <span className="badge badge-neutral">{item.sourceLabel}</span>
+                </td>
+                <td
+                  style={{
+                    textAlign: 'right',
+                    fontWeight: 650,
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  {formatBytes(item.size)}
+                </td>
+                <td
+                  className="muted"
+                  style={{ fontSize: 12, fontVariantNumeric: 'tabular-nums' }}
+                >
+                  {formatDateTime(item.modifiedAt)}
+                </td>
+                <td style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
+                  <div className="row" style={{ justifyContent: 'flex-end', gap: 2 }}>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-icon"
+                      aria-label={`预览 ${item.name}`}
+                      title="全屏预览"
+                      onClick={() => openLightbox(item)}
+                    >
+                      <Eye size={14} color="var(--accent)" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-icon"
+                      aria-label={`定位 ${item.name}`}
+                      title="查看文件所在位置"
+                      onClick={() => void window.tidyApi.showItemInFolder(item.path)}
+                    >
+                      <FolderOpen size={14} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-icon"
+                      aria-label={`清理 ${item.name}`}
+                      title={deleteMode === 'permanent' ? '彻底删除' : '移入废纸篓'}
+                      onClick={() => setPendingDeletePaths([{ path: item.path, size: item.size }])}
+                    >
+                      <Trash2 size={14} color="var(--danger)" aria-hidden="true" />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 
   return (
     <div
       ref={containerRef}
       className="stack-md drop-zone-container"
-      style={{ paddingBottom: inspectedItem ? 84 : 16 }}
+      style={{ paddingBottom: inspectedItem ? 92 : 16 }}
       {...dropProps}
     >
       <FolderDropOverlay
@@ -499,73 +560,89 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
         title="松开鼠标以载入目录 / 文件所在路径"
         subtitle="拖入任意文件夹或文件，立即在画廊中扫描展示其中图片与视频"
       />
-      {/* Scope & Toolbar Card */}
-      <div className="card stack-sm">
+
+      {/* Streamlined 2-Row Command Card */}
+      <div className="card stack-sm" style={{ padding: '16px 18px', gap: 12 }}>
+        {/* Row 1: Compact Scope Pills + Rescan */}
         <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
           <div className="row-wrap" style={{ gap: 6 }}>
-            <span className="muted" style={{ fontSize: 12 }}>
-              检索范围：
+            <span className="muted" style={{ fontSize: 12, fontWeight: 550 }}>
+              扫描范围
             </span>
-            {SCOPE_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                className={`btn btn-sm ${scope === opt.id ? 'btn-primary' : ''}`}
-                title={opt.tip}
-                disabled={scanning}
-                onClick={() => void handleSelectScope(opt.id)}
-              >
-                {opt.id === 'custom' && <FolderSearch size={13} />}
-                {opt.label}
-              </button>
-            ))}
+            <div className="pill-tabs">
+              {SCOPE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`pill-tab ${scope === opt.id ? 'active' : ''}`}
+                  title={opt.tip}
+                  disabled={scanning}
+                  onClick={() => void handleSelectScope(opt.id)}
+                >
+                  <span className="row" style={{ gap: 5 }}>
+                    {opt.id === 'custom' && <FolderSearch size={13} aria-hidden="true" />}
+                    {opt.label}
+                  </span>
+                </button>
+              ))}
+            </div>
             {scope === 'custom' && customDir && (
-              <span className="mono muted truncate" style={{ maxWidth: 220, fontSize: 11.5 }}>
+              <span
+                className="badge badge-neutral mono truncate"
+                style={{ maxWidth: 240, fontWeight: 500 }}
+                title={customDir}
+              >
                 {customDir}
               </span>
             )}
           </div>
 
           <button
+            type="button"
             className="btn btn-sm"
             disabled={scanning}
             onClick={() => void runScan(scope)}
           >
-            <RefreshCw size={13} className={scanning ? 'spin' : ''} />
+            <RefreshCw size={13} className={scanning ? 'spin' : ''} aria-hidden="true" />
             {scanning ? '扫描中...' : '重新扫描'}
           </button>
         </div>
 
-        {/* Media Type, Sort, Search & View Controls */}
+        {/* Row 2: Unified Search + Media Segment + Sort/Size + Layout */}
         <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
           <div className="row-wrap" style={{ gap: 8 }}>
-            <div className="pill-tabs">
+            <div className="pill-tabs" style={{ fontVariantNumeric: 'tabular-nums' }}>
               <button
+                type="button"
                 className={`pill-tab ${mediaType === 'all' ? 'active' : ''}`}
                 onClick={() => setMediaType('all')}
               >
-                全部 ({result ? result.imageCount + result.videoCount : 0})
+                全部 ({totalCount})
               </button>
               <button
+                type="button"
                 className={`pill-tab ${mediaType === 'image' ? 'active' : ''}`}
                 onClick={() => setMediaType('image')}
               >
                 <span className="row" style={{ gap: 4 }}>
-                  <ImageIcon size={13} /> 图片 ({result?.imageCount || 0})
+                  <ImageIcon size={13} aria-hidden="true" /> 图片 ({result?.imageCount || 0})
                 </span>
               </button>
               <button
+                type="button"
                 className={`pill-tab ${mediaType === 'video' ? 'active' : ''}`}
                 onClick={() => setMediaType('video')}
               >
                 <span className="row" style={{ gap: 4 }}>
-                  <Film size={13} /> 视频 ({result?.videoCount || 0})
+                  <Film size={13} aria-hidden="true" /> 视频 ({result?.videoCount || 0})
                 </span>
               </button>
             </div>
 
-            <div style={{ position: 'relative', width: 200 }}>
+            <div style={{ position: 'relative', width: 214 }}>
               <Search
                 size={14}
+                aria-hidden="true"
                 style={{
                   position: 'absolute',
                   left: 10,
@@ -576,11 +653,30 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
               />
               <input
                 className="input"
-                style={{ height: 32, paddingLeft: 30, fontSize: 12.5 }}
+                style={{ height: 32, paddingLeft: 30, paddingRight: keyword ? 28 : 10, fontSize: 12.5 }}
                 value={keyword}
                 onChange={(e) => setKeyword(e.target.value)}
-                placeholder="筛选文件名或路径..."
+                placeholder="筛选文件名或目录..."
               />
+              {keyword && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-icon"
+                  aria-label="清空筛选关键词"
+                  title="清空筛选"
+                  onClick={() => setKeyword('')}
+                  style={{
+                    position: 'absolute',
+                    right: 2,
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    width: 24,
+                    height: 24,
+                  }}
+                >
+                  <X size={13} aria-hidden="true" />
+                </button>
+              )}
             </div>
 
             <select
@@ -588,19 +684,21 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
               style={{ width: 138, height: 32, padding: '4px 8px' }}
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as MediaSortBy)}
+              aria-label="排序方式"
             >
-              <option value="newest">按时间：最新优先</option>
-              <option value="oldest">按时间：最早优先</option>
-              <option value="largest">按体积：从大到小</option>
-              <option value="name">按文件名 (A→Z)</option>
-              <option value="ext">按格式分组排序</option>
+              <option value="newest">时间：最新优先</option>
+              <option value="oldest">时间：最早优先</option>
+              <option value="largest">体积：从大到小</option>
+              <option value="name">文件名 (A→Z)</option>
+              <option value="ext">格式分组排序</option>
             </select>
 
             <select
               className="select"
-              style={{ width: 118, height: 32, padding: '4px 8px' }}
+              style={{ width: 116, height: 32, padding: '4px 8px' }}
               value={minSizeBytes}
               onChange={(e) => setMinSizeBytes(Number(e.target.value))}
+              aria-label="最小体积过滤"
             >
               <option value={0}>体积不限</option>
               <option value={5 * 1024 * 1024}>大于 5 MB</option>
@@ -612,67 +710,135 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
           <div className="row" style={{ gap: 8 }}>
             <div className="pill-tabs">
               <button
+                type="button"
                 className={`pill-tab ${groupByMonth ? 'active' : ''}`}
                 title="按年月时间轴分组"
                 onClick={() => setGroupByMonth(true)}
               >
                 <span className="row" style={{ gap: 4 }}>
-                  <Calendar size={13} /> 时间轴
+                  <Calendar size={13} aria-hidden="true" /> 时间轴
                 </span>
               </button>
               <button
+                type="button"
                 className={`pill-tab ${!groupByMonth ? 'active' : ''}`}
                 title="不分组纯平铺"
                 onClick={() => setGroupByMonth(false)}
               >
                 <span className="row" style={{ gap: 4 }}>
-                  <Layers size={13} /> 纯平铺
+                  <Layers size={13} aria-hidden="true" /> 纯平铺
                 </span>
               </button>
             </div>
 
             <div className="pill-tabs">
               <button
+                type="button"
                 className={`pill-tab ${displayMode === 'grid' ? 'active' : ''}`}
+                aria-label="网格视图"
+                title="网格视图"
                 onClick={() => setDisplayMode('grid')}
               >
                 <span className="row" style={{ gap: 4 }}>
-                  <LayoutGrid size={13} /> 网格
+                  <LayoutGrid size={13} aria-hidden="true" /> 网格
                 </span>
               </button>
               <button
+                type="button"
                 className={`pill-tab ${displayMode === 'list' ? 'active' : ''}`}
+                aria-label="列表视图"
+                title="列表视图"
                 onClick={() => setDisplayMode('list')}
               >
                 <span className="row" style={{ gap: 4 }}>
-                  <LayoutList size={13} /> 列表
+                  <LayoutList size={13} aria-hidden="true" /> 列表
                 </span>
               </button>
             </div>
           </div>
         </div>
 
-        {/* Stats & Batch Selection Bar */}
+        {/* Summary Stat Strip + Batch Actions */}
         {result && (
           <div
             className="row-between"
             style={{
-              paddingTop: 8,
+              paddingTop: 10,
               borderTop: '1px solid var(--border)',
               flexWrap: 'wrap',
-              gap: 8,
-              fontSize: 12.5,
+              gap: 10,
+              fontVariantNumeric: 'tabular-nums',
             }}
           >
-            <div className="row-wrap" style={{ gap: 14 }}>
-              <span>
-                图片 <strong>{result.imageCount}</strong> 张 ({formatBytes(result.imageBytes)})
+            <div className="row-wrap" style={{ gap: 8 }}>
+              <span
+                className="row"
+                style={{
+                  gap: 6,
+                  padding: '4px 10px',
+                  borderRadius: 99,
+                  background: 'var(--bg-subtle)',
+                  border: '1px solid var(--border)',
+                  fontSize: 12,
+                }}
+              >
+                <Sparkles size={12} color="var(--accent)" aria-hidden="true" />
+                <span className="muted">总素材</span>
+                <strong>{totalCount.toLocaleString()}</strong>
               </span>
-              <span>
-                视频 <strong>{result.videoCount}</strong> 个 ({formatBytes(result.videoBytes)})
+
+              <span
+                className="row"
+                style={{
+                  gap: 6,
+                  padding: '4px 10px',
+                  borderRadius: 99,
+                  background: 'var(--accent-soft)',
+                  color: 'var(--accent)',
+                  fontSize: 12,
+                }}
+              >
+                <ImageIcon size={12} aria-hidden="true" />
+                <span>图片</span>
+                <strong>{result.imageCount.toLocaleString()}</strong>
+                <span style={{ opacity: 0.85 }}>({formatBytes(result.imageBytes)})</span>
               </span>
-              <span className="muted">
-                当前展示 {visibleItems.length} / {filteredItems.length} 项 · 扫描耗时{' '}
+
+              <span
+                className="row"
+                style={{
+                  gap: 6,
+                  padding: '4px 10px',
+                  borderRadius: 99,
+                  background: 'var(--warning-soft)',
+                  color: 'var(--warning)',
+                  fontSize: 12,
+                }}
+              >
+                <Film size={12} aria-hidden="true" />
+                <span>视频</span>
+                <strong>{result.videoCount.toLocaleString()}</strong>
+                <span style={{ opacity: 0.85 }}>({formatBytes(result.videoBytes)})</span>
+              </span>
+
+              <span
+                className="row"
+                style={{
+                  gap: 6,
+                  padding: '4px 10px',
+                  borderRadius: 99,
+                  background: 'var(--bg-subtle)',
+                  border: '1px solid var(--border)',
+                  fontSize: 12,
+                }}
+              >
+                <HardDrive size={12} color="var(--text-muted)" aria-hidden="true" />
+                <span className="muted">总占用</span>
+                <strong>{formatBytes(totalBytes)}</strong>
+              </span>
+
+              <span className="muted" style={{ fontSize: 11.5, marginLeft: 4 }}>
+                展示 {visibleItems.length} / {filteredItems.length} 项 ·{' '}
                 {formatDurationMs(result.durationMs)}
               </span>
             </div>
@@ -680,6 +846,7 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
             <div className="row" style={{ gap: 8 }}>
               {visibleItems.length > 0 && (
                 <button
+                  type="button"
                   className="btn btn-sm"
                   onClick={() => {
                     if (checkedPaths.size > 0) {
@@ -689,7 +856,11 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
                     }
                   }}
                 >
-                  {checkedPaths.size > 0 ? <Square size={13} /> : <CheckSquare size={13} />}
+                  {checkedPaths.size > 0 ? (
+                    <Square size={13} aria-hidden="true" />
+                  ) : (
+                    <CheckSquare size={13} aria-hidden="true" />
+                  )}
                   {checkedPaths.size > 0
                     ? `取消勾选 (${checkedPaths.size})`
                     : `勾选当前页 (${visibleItems.length})`}
@@ -698,13 +869,14 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
 
               {checkedSummary.items.length > 0 && (
                 <button
+                  type="button"
                   className={`btn btn-sm ${
                     deleteMode === 'permanent' ? 'btn-danger' : 'btn-primary'
                   }`}
                   onClick={() => setPendingDeletePaths(checkedSummary.items)}
                 >
-                  <Trash2 size={13} />
-                  批量清理所选 ({checkedSummary.items.length} 项 ·{' '}
+                  <Trash2 size={13} aria-hidden="true" />
+                  批量清理 ({checkedSummary.items.length} 项 ·{' '}
                   {formatBytes(checkedSummary.bytes)})
                 </button>
               )}
@@ -713,21 +885,63 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
         )}
       </div>
 
-      {/* Loading */}
+      {/* Loading State */}
       {scanning && !result && (
-        <div className="card empty-state">
-          <RefreshCw size={28} className="spin" color="var(--accent)" />
-          <div>正在跨目录汇总你的全部图片与视频...</div>
+        <div className="card empty-state" style={{ padding: '56px 24px' }}>
+          <RefreshCw size={28} className="spin" color="var(--accent)" aria-hidden="true" />
+          <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+            正在跨目录汇总你的全部图片与视频...
+          </div>
         </div>
       )}
 
-      {/* Empty */}
+      {/* Empty State */}
       {!scanning && result && filteredItems.length === 0 && (
-        <div className="card empty-state">
-          <ImageIcon size={34} color="var(--text-muted)" />
-          <div style={{ fontWeight: 650 }}>当前筛选条件下没有找到图片或视频</div>
-          <div className="muted" style={{ fontSize: 12.5 }}>
-            可以切换上方的检索范围（如「全用户目录」或「自定义目录」），或清空关键词与体积过滤
+        <div className="card empty-state" style={{ padding: '54px 24px' }}>
+          <div
+            aria-hidden="true"
+            style={{
+              width: 58,
+              height: 58,
+              borderRadius: 16,
+              background: 'var(--accent-soft)',
+              color: 'var(--accent)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginBottom: 4,
+            }}
+          >
+            <ImageIcon size={28} />
+          </div>
+          <div style={{ fontWeight: 700, fontSize: 16, color: 'var(--text-primary)' }}>
+            当前筛选条件下没有找到图片或视频
+          </div>
+          <div className="muted" style={{ fontSize: 12.5, maxWidth: 440, lineHeight: 1.55 }}>
+            可以切换上方的扫描范围（如「全用户目录」或「自定义目录」），或重置当前筛选条件重新查看。
+          </div>
+          <div className="row" style={{ gap: 8, marginTop: 8 }}>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setMediaType('all');
+                  setMinSizeBytes(0);
+                  setKeyword('');
+                }}
+              >
+                重置筛选条件
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void handleSelectScope('custom')}
+            >
+              <FolderSearch size={14} aria-hidden="true" />
+              选择自定义目录扫描
+            </button>
           </div>
         </div>
       )}
@@ -747,14 +961,15 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
                         padding: '10px 16px',
                         background: 'var(--bg-subtle)',
                         borderBottom: '1px solid var(--border)',
+                        fontVariantNumeric: 'tabular-nums',
                       }}
                     >
                       <div className="row" style={{ gap: 8 }}>
-                        <Calendar size={15} color="var(--accent)" />
-                        <strong>{formatYearMonthTitle(ym)}</strong>
+                        <Calendar size={14} color="var(--accent)" aria-hidden="true" />
+                        <strong style={{ fontSize: 13.5 }}>{formatYearMonthTitle(ym)}</strong>
                         <span className="badge badge-neutral">{items.length} 项</span>
                       </div>
-                      <span className="muted" style={{ fontSize: 12 }}>
+                      <span className="muted" style={{ fontSize: 12, fontWeight: 550 }}>
                         合计 {formatBytes(groupBytes)}
                       </span>
                     </div>
@@ -774,8 +989,10 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
           {filteredItems.length > visibleLimit && (
             <div style={{ textAlign: 'center' }}>
               <button
+                type="button"
                 className="btn"
                 onClick={() => setVisibleLimit((prev) => prev + 160)}
+                style={{ fontVariantNumeric: 'tabular-nums' }}
               >
                 加载更多（还有 {filteredItems.length - visibleLimit} 项）
               </button>
@@ -784,9 +1001,15 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
         </>
       )}
 
-      {/* Bottom Sticky Selected File Location & Inspector Bar */}
+      {/* Sleek Frosted Bottom Inspector Bar */}
       {inspectedItem && (
-        <div className="media-inspector-bar">
+        <div
+          className="media-inspector-bar"
+          style={{
+            backdropFilter: 'blur(14px)',
+            padding: '11px 16px',
+          }}
+        >
           <div className="row" style={{ gap: 12, minWidth: 0, flex: 1 }}>
             <FileThumbnail
               path={inspectedItem.path}
@@ -797,7 +1020,10 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
               variant="list"
             />
             <div style={{ minWidth: 0, flex: 1 }}>
-              <div className="row" style={{ gap: 8 }}>
+              <div
+                className="row"
+                style={{ gap: 8, fontVariantNumeric: 'tabular-nums' }}
+              >
                 <strong className="truncate" style={{ fontSize: 13.5 }}>
                   {inspectedItem.name}
                 </strong>
@@ -807,60 +1033,79 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
                 <span className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
                   {formatBytes(inspectedItem.size)} · {formatDateTime(inspectedItem.modifiedAt)}
                 </span>
+                <span
+                  className="badge badge-neutral"
+                  style={{ fontSize: 10.5, fontWeight: 600 }}
+                  title="按下空格键快速全屏预览"
+                >
+                  Space 预览
+                </span>
               </div>
-              <div className="mono muted truncate" style={{ fontSize: 11.5 }} title={inspectedItem.path}>
-                所在位置：{inspectedItem.path}
+              <div
+                className="mono muted truncate"
+                style={{ fontSize: 11.5, marginTop: 2 }}
+                title={inspectedItem.path}
+              >
+                {inspectedItem.path}
               </div>
             </div>
           </div>
 
           <div className="row" style={{ gap: 6, flexShrink: 0 }}>
             <button
+              type="button"
               className="btn btn-sm btn-primary"
               onClick={() => openLightbox(inspectedItem)}
             >
-              <Eye size={13} />
-              放大预览
+              <Eye size={13} aria-hidden="true" />
+              预览
             </button>
             <button
-              className="btn btn-sm"
-              onClick={() => void window.tidyApi.showItemInFolder(inspectedItem.path)}
-            >
-              <FolderOpen size={13} />
-              查看文件位置
-            </button>
-            <button
+              type="button"
               className="btn btn-sm"
               onClick={() => void handleCopyPath(inspectedItem.path)}
             >
               {copiedPath === inspectedItem.path ? (
-                <Check size={13} color="var(--success)" />
+                <Check size={13} color="var(--success)" aria-hidden="true" />
               ) : (
-                <Copy size={13} />
+                <Copy size={13} aria-hidden="true" />
               )}
               {copiedPath === inspectedItem.path ? '已复制' : '复制路径'}
             </button>
             <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => void window.tidyApi.showItemInFolder(inspectedItem.path)}
+            >
+              <FolderOpen size={13} aria-hidden="true" />
+              定位
+            </button>
+            <button
+              type="button"
               className="btn btn-sm"
               onClick={() => void window.tidyApi.openPath(inspectedItem.path)}
             >
-              <ExternalLink size={13} />
+              <ExternalLink size={13} aria-hidden="true" />
               打开
             </button>
             <button
+              type="button"
               className="btn btn-sm btn-danger"
               onClick={() =>
                 setPendingDeletePaths([{ path: inspectedItem.path, size: inspectedItem.size }])
               }
             >
-              <Trash2 size={13} />
+              <Trash2 size={13} aria-hidden="true" />
               清理
             </button>
             <button
+              type="button"
               className="btn btn-ghost btn-icon"
+              aria-label="关闭底部详情栏"
+              title="关闭详情栏"
               onClick={() => setInspectedItem(null)}
             >
-              <X size={15} />
+              <X size={15} aria-hidden="true" />
             </button>
           </div>
         </div>

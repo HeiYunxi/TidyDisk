@@ -10,6 +10,7 @@ import {
   LayoutList,
   RefreshCw,
   Search,
+  SlidersHorizontal,
   Trash2,
   X,
   Zap,
@@ -23,7 +24,6 @@ import type {
   SearchSortBy,
 } from '../types/electron';
 import {
-  FILE_CATEGORY_COLORS,
   formatBytes,
   formatDateTime,
   formatDurationMs,
@@ -71,6 +71,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
   const [sortBy, setSortBy] = useState<SearchSortBy>('relevance');
   const [includeHidden, setIncludeHidden] = useState(false);
   const [includeNodeModules, setIncludeNodeModules] = useState(false);
+  const [filtersExpanded, setFiltersExpanded] = useState(true);
 
   const [searching, setSearching] = useState(false);
   const [result, setResult] = useState<FileSearchResult | null>(null);
@@ -198,6 +199,21 @@ export const SearchView: React.FC<SearchViewProps> = ({
     }
   };
 
+  const activeFilterCount =
+    (category !== 'all' ? 1 : 0) +
+    (minSizeBytes > 0 ? 1 : 0) +
+    (modifiedWithinDays > 0 ? 1 : 0) +
+    (includeHidden ? 1 : 0) +
+    (includeNodeModules ? 1 : 0);
+
+  const resetFilters = () => {
+    setCategory('all');
+    setMinSizeBytes(0);
+    setModifiedWithinDays(0);
+    setIncludeHidden(false);
+    setIncludeNodeModules(false);
+  };
+
   const highlightName = (name: string) => {
     const tokens = keyword
       .trim()
@@ -216,8 +232,9 @@ export const SearchView: React.FC<SearchViewProps> = ({
           style={{
             background: 'var(--accent-soft)',
             color: 'var(--accent)',
-            borderRadius: 3,
-            padding: '0 2px',
+            borderRadius: 4,
+            padding: '0 3px',
+            fontWeight: 700,
           }}
         >
           {part}
@@ -230,37 +247,49 @@ export const SearchView: React.FC<SearchViewProps> = ({
 
   return (
     <div className="stack-md">
-      {/* Main Search Box & Scope */}
-      <div className="card stack-sm">
+      {/* Spotlight-Inspired Hero Search Card */}
+      <div className="card stack-sm" style={{ padding: '18px 20px', gap: 12 }}>
         <div className="row" style={{ gap: 10 }}>
           <div style={{ position: 'relative', flex: 1 }}>
             <Search
-              size={17}
+              size={18}
+              aria-hidden="true"
               style={{
                 position: 'absolute',
-                left: 12,
+                left: 14,
                 top: '50%',
                 transform: 'translateY(-50%)',
-                color: 'var(--text-muted)',
+                color: keyword ? 'var(--accent)' : 'var(--text-muted)',
+                transition: 'color 0.15s ease',
               }}
             />
             <input
               ref={inputRef}
               className="input"
-              style={{ paddingLeft: 38, paddingRight: 34, height: 42, fontSize: 14.5 }}
+              style={{
+                paddingLeft: 42,
+                paddingRight: keyword ? 40 : 68,
+                height: 46,
+                fontSize: 15,
+                borderRadius: 12,
+                fontWeight: 500,
+              }}
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') void executeSearch();
               }}
-              placeholder="输入文件名关键词（支持多词空格组合如「合同 2026」或通配符 *.pdf）..."
+              placeholder="输入文件名关键词（支持空格多词如「合同 2026」或通配符 *.pdf）..."
             />
-            {keyword && (
+            {keyword ? (
               <button
+                type="button"
                 className="btn btn-ghost btn-icon"
+                aria-label="清空搜索关键词"
+                title="清空搜索"
                 style={{
                   position: 'absolute',
-                  right: 6,
+                  right: 7,
                   top: '50%',
                   transform: 'translateY(-50%)',
                 }}
@@ -269,145 +298,263 @@ export const SearchView: React.FC<SearchViewProps> = ({
                   inputRef.current?.focus();
                 }}
               >
-                <X size={15} />
+                <X size={15} aria-hidden="true" />
               </button>
+            ) : (
+              <span
+                className="mono muted"
+                style={{
+                  position: 'absolute',
+                  right: 12,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  fontSize: 11,
+                  padding: '2px 7px',
+                  borderRadius: 6,
+                  background: 'var(--bg-subtle)',
+                  border: '1px solid var(--border)',
+                  pointerEvents: 'none',
+                }}
+              >
+                ⌘K
+              </span>
             )}
           </div>
 
           <button
+            type="button"
+            className={`btn ${filtersExpanded ? '' : 'btn-ghost'}`}
+            style={{ height: 46, borderRadius: 12 }}
+            onClick={() => setFiltersExpanded((v) => !v)}
+            title="展开或收起多维筛选条件"
+          >
+            <SlidersHorizontal size={15} aria-hidden="true" />
+            筛选
+            {activeFilterCount > 0 && (
+              <span
+                className="badge badge-info"
+                style={{ padding: '1px 6px', fontVariantNumeric: 'tabular-nums' }}
+              >
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
             className="btn btn-primary"
-            style={{ height: 42 }}
+            style={{ height: 46, borderRadius: 12, padding: '0 18px' }}
             onClick={() => void executeSearch()}
             disabled={!rootPath || searching}
           >
-            <RefreshCw size={15} className={searching ? 'spin' : ''} />
+            <RefreshCw size={15} className={searching ? 'spin' : ''} aria-hidden="true" />
             {searching ? '查找中...' : '立即查找'}
           </button>
         </div>
 
         {/* Scope Shortcuts */}
-        <div className="row-wrap" style={{ gap: 8 }}>
-          <span className="muted" style={{ fontSize: 12 }}>
-            查找范围：
-          </span>
-          {quickDirs
-            .filter((d) => d.exists)
-            .map((dir) => (
-              <button
-                key={dir.id}
-                className={`btn btn-sm ${rootPath === dir.path ? 'btn-primary' : ''}`}
-                onClick={() => setRootPath(dir.path)}
-              >
-                {dir.label}
-              </button>
-            ))}
-          <button className="btn btn-sm" onClick={handleBrowse}>
-            <FolderSearch size={13} />
-            自定义目录
-          </button>
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <div className="row-wrap" style={{ gap: 6 }}>
+            <span className="muted" style={{ fontSize: 12, fontWeight: 550 }}>
+              查找范围
+            </span>
+            {quickDirs
+              .filter((d) => d.exists)
+              .map((dir) => (
+                <button
+                  key={dir.id}
+                  type="button"
+                  className={`btn btn-sm ${rootPath === dir.path ? 'btn-primary' : ''}`}
+                  onClick={() => setRootPath(dir.path)}
+                >
+                  {dir.label}
+                </button>
+              ))}
+            <button type="button" className="btn btn-sm" onClick={handleBrowse}>
+              <FolderSearch size={13} aria-hidden="true" />
+              自定义目录
+            </button>
+          </div>
           {rootPath && (
-            <span className="mono muted truncate" style={{ maxWidth: 260, fontSize: 11.5 }}>
-              当前：{rootPath}
+            <span
+              className="mono muted truncate"
+              style={{ maxWidth: 280, fontSize: 11.5 }}
+              title={rootPath}
+            >
+              {rootPath}
             </span>
           )}
         </div>
 
-        {/* Multi-dimensional Filters */}
-        <div className="row-wrap" style={{ gap: 10, paddingTop: 4 }}>
-          <select
-            className="select"
-            style={{ width: 170 }}
-            value={category}
-            onChange={(e) => setCategory(e.target.value as SearchCategoryFilter)}
+        {/* Expandable Multi-Dimensional Filter Tray */}
+        {filtersExpanded && (
+          <div
+            className="row-between"
+            style={{
+              flexWrap: 'wrap',
+              gap: 10,
+              padding: '10px 12px',
+              borderRadius: 10,
+              background: 'var(--bg-subtle)',
+              border: '1px solid var(--border)',
+            }}
           >
-            {CATEGORY_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+            <div className="row-wrap" style={{ gap: 8 }}>
+              <select
+                className="select"
+                aria-label="按文件类型筛选"
+                style={{ width: 168, height: 32, padding: '4px 8px', background: 'var(--bg-card)' }}
+                value={category}
+                onChange={(e) => setCategory(e.target.value as SearchCategoryFilter)}
+              >
+                {CATEGORY_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
 
-          <select
-            className="select"
-            style={{ width: 135 }}
-            value={minSizeBytes}
-            onChange={(e) => setMinSizeBytes(Number(e.target.value))}
-          >
-            <option value={0}>体积不限</option>
-            <option value={1024 * 1024}>大于 1 MB</option>
-            <option value={10 * 1024 * 1024}>大于 10 MB</option>
-            <option value={100 * 1024 * 1024}>大于 100 MB</option>
-            <option value={500 * 1024 * 1024}>大于 500 MB</option>
-          </select>
+              <select
+                className="select"
+                aria-label="按最小体积筛选"
+                style={{ width: 126, height: 32, padding: '4px 8px', background: 'var(--bg-card)' }}
+                value={minSizeBytes}
+                onChange={(e) => setMinSizeBytes(Number(e.target.value))}
+              >
+                <option value={0}>体积不限</option>
+                <option value={1024 * 1024}>大于 1 MB</option>
+                <option value={10 * 1024 * 1024}>大于 10 MB</option>
+                <option value={100 * 1024 * 1024}>大于 100 MB</option>
+                <option value={500 * 1024 * 1024}>大于 500 MB</option>
+              </select>
 
-          <select
-            className="select"
-            style={{ width: 135 }}
-            value={modifiedWithinDays}
-            onChange={(e) => setModifiedWithinDays(Number(e.target.value))}
-          >
-            <option value={0}>修改时间不限</option>
-            <option value={1}>今天 (24h 内)</option>
-            <option value={7}>最近 7 天</option>
-            <option value={30}>最近 30 天</option>
-            <option value={365}>最近 1 年</option>
-          </select>
+              <select
+                className="select"
+                aria-label="按修改时间筛选"
+                style={{ width: 132, height: 32, padding: '4px 8px', background: 'var(--bg-card)' }}
+                value={modifiedWithinDays}
+                onChange={(e) => setModifiedWithinDays(Number(e.target.value))}
+              >
+                <option value={0}>修改时间不限</option>
+                <option value={1}>今天 (24h 内)</option>
+                <option value={7}>最近 7 天</option>
+                <option value={30}>最近 30 天</option>
+                <option value={365}>最近 1 年</option>
+              </select>
 
-          <select
-            className="select"
-            style={{ width: 135 }}
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as SearchSortBy)}
-          >
-            <option value="relevance">按相关度排序</option>
-            <option value="modified">按最新修改</option>
-            <option value="size">按体积从大到小</option>
-          </select>
+              <select
+                className="select"
+                aria-label="排序方式"
+                style={{ width: 134, height: 32, padding: '4px 8px', background: 'var(--bg-card)' }}
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SearchSortBy)}
+              >
+                <option value="relevance">按相关度排序</option>
+                <option value="modified">按最新修改</option>
+                <option value="size">按体积从大到小</option>
+              </select>
 
-          <label className="row" style={{ fontSize: 12.5, cursor: 'pointer', gap: 5 }}>
-            <input
-              type="checkbox"
-              checked={includeHidden}
-              onChange={(e) => setIncludeHidden(e.target.checked)}
-            />
-            <span>包含隐藏文件</span>
-          </label>
+              <label
+                className="row"
+                style={{
+                  fontSize: 12,
+                  cursor: 'pointer',
+                  gap: 5,
+                  padding: '0 6px',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={includeHidden}
+                  onChange={(e) => setIncludeHidden(e.target.checked)}
+                />
+                <span>含隐藏文件</span>
+              </label>
 
-          <label className="row" style={{ fontSize: 12.5, cursor: 'pointer', gap: 5 }}>
-            <input
-              type="checkbox"
-              checked={includeNodeModules}
-              onChange={(e) => setIncludeNodeModules(e.target.checked)}
-            />
-            <span>包含 node_modules</span>
-          </label>
-        </div>
+              <label
+                className="row"
+                style={{
+                  fontSize: 12,
+                  cursor: 'pointer',
+                  gap: 5,
+                  padding: '0 6px',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={includeNodeModules}
+                  onChange={(e) => setIncludeNodeModules(e.target.checked)}
+                />
+                <span>含 node_modules</span>
+              </label>
+            </div>
+
+            {activeFilterCount > 0 && (
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={resetFilters}
+              >
+                重置筛选
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Results Area */}
+      {/* Empty Initial State */}
       {!result && !searching && (
-        <div className="card empty-state">
-          <Search size={34} color="var(--accent)" />
-          <div style={{ fontWeight: 650, fontSize: 16, color: 'var(--text-primary)' }}>
+        <div className="card empty-state" style={{ padding: '56px 24px' }}>
+          <div
+            aria-hidden="true"
+            style={{
+              width: 60,
+              height: 60,
+              borderRadius: 16,
+              background: 'var(--accent-soft)',
+              color: 'var(--accent)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginBottom: 4,
+            }}
+          >
+            <Search size={28} />
+          </div>
+          <div style={{ fontWeight: 700, fontSize: 16.5, color: 'var(--text-primary)' }}>
             极速查找本地文件与文件夹
           </div>
-          <div style={{ maxWidth: 480, fontSize: 13 }}>
-            支持 macOS Spotlight 毫秒级索引加速与 Windows/跨平台并行高速扫描。输入文件名关键词、通配符（如{' '}
-            <span className="mono">*.pdf</span>）或直接选择类型/体积/时间条件即可瞬间定位。
+          <div style={{ maxWidth: 480, fontSize: 13, lineHeight: 1.6 }}>
+            支持 macOS Spotlight 毫秒级索引加速与 Windows / 跨平台并行高速扫描。输入文件名关键词、通配符（如{' '}
+            <span className="mono">*.pdf</span>）或直接选择筛选条件即可瞬间定位。
           </div>
-          <div className="muted" style={{ fontSize: 12 }}>
-            小技巧：在应用任意页面按 <span className="badge badge-neutral">⌘K / Ctrl+K</span> 可一键直达搜索框
+          <div className="row-wrap" style={{ justifyContent: 'center', marginTop: 6, gap: 6 }}>
+            {['*.pdf', '*.dmg', '截图', '2026'].map((sample) => (
+              <button
+                key={sample}
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setKeyword(sample)}
+              >
+                试试 {sample}
+              </button>
+            ))}
           </div>
         </div>
       )}
 
       {searching && !result && (
-        <div className="card empty-state">
-          <RefreshCw size={26} className="spin" color="var(--accent)" />
-          <div>正在高速检索文件...</div>
+        <div className="card empty-state" style={{ padding: '52px 24px' }}>
+          <RefreshCw size={26} className="spin" color="var(--accent)" aria-hidden="true" />
+          <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+            正在高速检索文件...
+          </div>
         </div>
       )}
 
+      {/* Results Area */}
       {result && (
         <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
           <div
@@ -418,15 +565,16 @@ export const SearchView: React.FC<SearchViewProps> = ({
               borderBottom: '1px solid var(--border)',
               flexWrap: 'wrap',
               gap: 8,
+              fontVariantNumeric: 'tabular-nums',
             }}
           >
-            <div className="row" style={{ gap: 10 }}>
-              <strong>找到 {result.items.length} 项</strong>
+            <div className="row-wrap" style={{ gap: 8 }}>
+              <strong style={{ fontSize: 13.5 }}>找到 {result.items.length} 项</strong>
               {result.truncated && (
-                <span className="badge badge-moderate">仅展示前 200 项，请缩小关键词范围</span>
+                <span className="badge badge-moderate">仅展示前 200 项，建议缩小范围</span>
               )}
               <span className="badge badge-info">
-                <Zap size={11} />
+                <Zap size={11} aria-hidden="true" />
                 {result.engine === 'spotlight' ? 'Spotlight 极速索引' : '并行目录高速扫描'}
               </span>
             </div>
@@ -437,21 +585,23 @@ export const SearchView: React.FC<SearchViewProps> = ({
               </div>
               <div className="pill-tabs">
                 <button
+                  type="button"
                   className={`pill-tab ${displayMode === 'list' ? 'active' : ''}`}
                   title="列表视图（含缩略图）"
                   onClick={() => setDisplayMode('list')}
                 >
                   <span className="row" style={{ gap: 4 }}>
-                    <LayoutList size={13} /> 列表
+                    <LayoutList size={13} aria-hidden="true" /> 列表
                   </span>
                 </button>
                 <button
+                  type="button"
                   className={`pill-tab ${displayMode === 'grid' ? 'active' : ''}`}
                   title="网格画廊视图"
                   onClick={() => setDisplayMode('grid')}
                 >
                   <span className="row" style={{ gap: 4 }}>
-                    <LayoutGrid size={13} /> 网格
+                    <LayoutGrid size={13} aria-hidden="true" /> 网格
                   </span>
                 </button>
               </div>
@@ -459,9 +609,14 @@ export const SearchView: React.FC<SearchViewProps> = ({
           </div>
 
           {result.items.length === 0 ? (
-            <div className="empty-state">
-              <Search size={28} />
-              <div>没有找到匹配的文件，试试减少关键词或切换查找范围</div>
+            <div className="empty-state" style={{ padding: '48px 24px' }}>
+              <Search size={28} aria-hidden="true" />
+              <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                没有找到匹配的文件
+              </div>
+              <div className="muted" style={{ fontSize: 12.5 }}>
+                试试简化关键词、切换查找范围或放宽筛选条件
+              </div>
             </div>
           ) : displayMode === 'list' ? (
             <div style={{ overflowX: 'auto' }}>
@@ -469,9 +624,9 @@ export const SearchView: React.FC<SearchViewProps> = ({
                 <thead>
                   <tr>
                     <th>文件 / 目录名称与位置</th>
-                    <th style={{ width: 100, textAlign: 'right' }}>大小</th>
-                    <th style={{ width: 145 }}>修改时间</th>
-                    <th style={{ width: 178, textAlign: 'right' }}>快捷操作</th>
+                    <th style={{ width: 102, textAlign: 'right' }}>大小</th>
+                    <th style={{ width: 148 }}>修改时间</th>
+                    <th style={{ width: 180, textAlign: 'right' }}>快捷操作</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -513,62 +668,85 @@ export const SearchView: React.FC<SearchViewProps> = ({
                             >
                               {highlightName(item.name)}
                             </div>
-                            <div className="mono muted truncate">{item.parentDir}</div>
+                            <div className="mono muted truncate" title={item.parentDir}>
+                              {item.parentDir}
+                            </div>
                           </div>
                         </div>
                       </td>
-                      <td style={{ textAlign: 'right', fontWeight: 600 }}>
+                      <td
+                        style={{
+                          textAlign: 'right',
+                          fontWeight: 650,
+                          fontVariantNumeric: 'tabular-nums',
+                        }}
+                      >
                         {item.isDirectory ? (
-                          <span className="muted">文件夹</span>
+                          <span className="muted" style={{ fontWeight: 400 }}>
+                            文件夹
+                          </span>
                         ) : (
                           formatBytes(item.size)
                         )}
                       </td>
-                      <td className="muted" style={{ fontSize: 12 }}>
+                      <td
+                        className="muted"
+                        style={{ fontSize: 12, fontVariantNumeric: 'tabular-nums' }}
+                      >
                         {formatDateTime(item.modifiedAt)}
                       </td>
                       <td style={{ textAlign: 'right' }}>
                         <div className="row" style={{ justifyContent: 'flex-end', gap: 2 }}>
                           {!item.isDirectory && (
                             <button
+                              type="button"
                               className="btn btn-ghost btn-icon"
+                              aria-label={`预览 ${item.name}`}
                               title="快速预览"
                               onClick={() => openSearchPreview(item.path)}
                             >
-                              <Eye size={14} color="var(--accent)" />
+                              <Eye size={14} color="var(--accent)" aria-hidden="true" />
                             </button>
                           )}
                           <button
+                            type="button"
                             className="btn btn-ghost btn-icon"
+                            aria-label={`打开 ${item.name}`}
                             title="直接打开"
                             onClick={() => void window.tidyApi.openPath(item.path)}
                           >
-                            <ExternalLink size={14} />
+                            <ExternalLink size={14} aria-hidden="true" />
                           </button>
                           <button
+                            type="button"
                             className="btn btn-ghost btn-icon"
+                            aria-label={`定位 ${item.name}`}
                             title="在访达/资源管理器中定位"
                             onClick={() => void window.tidyApi.showItemInFolder(item.path)}
                           >
-                            <FolderOpen size={14} />
+                            <FolderOpen size={14} aria-hidden="true" />
                           </button>
                           <button
+                            type="button"
                             className="btn btn-ghost btn-icon"
+                            aria-label={`复制路径 ${item.name}`}
                             title="复制完整路径"
                             onClick={() => void handleCopyPath(item.path)}
                           >
                             {copiedPath === item.path ? (
-                              <Check size={14} color="var(--success)" />
+                              <Check size={14} color="var(--success)" aria-hidden="true" />
                             ) : (
-                              <Copy size={14} />
+                              <Copy size={14} aria-hidden="true" />
                             )}
                           </button>
                           <button
+                            type="button"
                             className="btn btn-ghost btn-icon"
+                            aria-label={`清理 ${item.name}`}
                             title={deleteMode === 'permanent' ? '彻底删除' : '移入废纸篓'}
                             onClick={() => setPendingDelete(item)}
                           >
-                            <Trash2 size={14} color="var(--danger)" />
+                            <Trash2 size={14} color="var(--danger)" aria-hidden="true" />
                           </button>
                         </div>
                       </td>
@@ -597,32 +775,44 @@ export const SearchView: React.FC<SearchViewProps> = ({
                     variant="grid"
                   />
                   {!item.isDirectory && (
-                    <span className="media-card-size">{formatBytes(item.size)}</span>
+                    <span
+                      className="media-card-size"
+                      style={{ fontVariantNumeric: 'tabular-nums' }}
+                    >
+                      {formatBytes(item.size)}
+                    </span>
                   )}
                   <div
                     className="media-card-actions"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <button
+                      type="button"
                       className="media-card-action-btn"
+                      aria-label={`定位 ${item.name}`}
                       title="在访达/资源管理器中定位"
                       onClick={() => void window.tidyApi.showItemInFolder(item.path)}
                     >
-                      <FolderOpen size={13} />
+                      <FolderOpen size={13} aria-hidden="true" />
                     </button>
                     <button
+                      type="button"
                       className="media-card-action-btn danger"
+                      aria-label={`清理 ${item.name}`}
                       title={deleteMode === 'permanent' ? '彻底删除' : '移入废纸篓'}
                       onClick={() => setPendingDelete(item)}
                     >
-                      <Trash2 size={13} />
+                      <Trash2 size={13} aria-hidden="true" />
                     </button>
                   </div>
                   <div className="media-card-body">
                     <div className="media-card-name" title={item.path}>
                       {highlightName(item.name)}
                     </div>
-                    <div className="media-card-meta">
+                    <div
+                      className="media-card-meta"
+                      style={{ fontVariantNumeric: 'tabular-nums' }}
+                    >
                       <span className="truncate">{item.parentDir.split(/[\\/]/).pop()}</span>
                       <span>{formatDateTime(item.modifiedAt).slice(0, 10)}</span>
                     </div>
