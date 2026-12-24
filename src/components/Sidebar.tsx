@@ -92,7 +92,7 @@ const TidyDiskMark: React.FC = () => (
       strokeLinecap="round"
     />
     <circle cx="12" cy="12" r="3.1" fill="#ffffff" />
-    <circle cx="18.2" cy="6.2" r="1.4" fill="#c7d2fe" />
+    <circle cx="18.2" cy="6.2" r="1.4" fill="#7dd3fc" />
   </svg>
 );
 
@@ -134,9 +134,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {!collapsed && (
           <div className="brand-copy">
             <div className="brand-title">TidyDisk</div>
-            <div className="brand-sub">
-              {isMac ? 'macOS 桌面工作室' : 'Windows 桌面工作室'}
-            </div>
+            <div className="brand-sub">{isMac ? 'macOS' : 'Windows'}</div>
           </div>
         )}
       </div>

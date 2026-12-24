@@ -882,19 +882,19 @@ describe('settings store pet opacity & snap-to-edge defaults/clamping', () => {
     );
     const recovered = await store.load();
     expect(recovered.theme).toBe(DEFAULT_SETTINGS.theme);
-    expect(recovered.surfaceStyle).toBe('frosted');
+    expect(recovered.surfaceStyle).toBe('solid');
   });
 
   it('persists frosted, crystal, and solid surface styles and normalizes invalid values', async () => {
     expect(normalizeSurfaceStyle('frosted')).toBe('frosted');
     expect(normalizeSurfaceStyle('crystal')).toBe('crystal');
     expect(normalizeSurfaceStyle('solid')).toBe('solid');
-    expect(normalizeSurfaceStyle('unknown')).toBe('frosted');
-    expect(normalizeSurfaceStyle(undefined)).toBe('frosted');
+    expect(normalizeSurfaceStyle('unknown')).toBe('solid');
+    expect(normalizeSurfaceStyle(undefined)).toBe('solid');
 
     const store = new SettingsStore(tempRoot);
     const initial = await store.load();
-    expect(initial.surfaceStyle).toBe('frosted');
+    expect(initial.surfaceStyle).toBe('solid');
 
     for (const style of ['crystal', 'solid', 'frosted'] as const) {
       const saved = await store.save({ ...initial, surfaceStyle: style });

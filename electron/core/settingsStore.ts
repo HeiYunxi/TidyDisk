@@ -16,7 +16,7 @@ export function normalizeSurfaceStyle(value: unknown): SurfaceStyle {
   if (value === 'frosted' || value === 'crystal' || value === 'solid') {
     return value;
   }
-  return DEFAULT_SETTINGS.surfaceStyle ?? 'frosted';
+  return DEFAULT_SETTINGS.surfaceStyle ?? 'solid';
 }
 
 export function normalizeAccentColor(value: unknown): AccentColor {
@@ -45,7 +45,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoLaunch: false,
   deleteMode: 'trash',
   theme: 'light',
-  surfaceStyle: 'frosted',
+  surfaceStyle: 'solid',
   accentColor: 'ocean',
   aiConfig: {
     enabled: false,

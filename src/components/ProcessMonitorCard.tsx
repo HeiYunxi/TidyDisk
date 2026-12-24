@@ -211,11 +211,11 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
             <span className="icon-well icon-well-sm icon-well-cyan">
               <Activity size={15} />
             </span>
-            <span>正在运行的程序与进程</span>
+            <span>运行进程</span>
           </div>
           {snapshot && (
             <span className="badge badge-neutral tabular-nums">
-              {snapshot.totalApps} 个应用 · {snapshot.totalProcesses} 个进程
+              {snapshot.totalApps} 应用 · {snapshot.totalProcesses} 进程
             </span>
           )}
         </div>
@@ -243,8 +243,8 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
               }}
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
-              placeholder="过滤程序名或 PID..."
-              aria-label="过滤程序名或 PID"
+              placeholder="搜索程序或 PID..."
+              aria-label="搜索程序或 PID"
             />
             {filter && (
               <button
@@ -279,7 +279,7 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
               className={`pill-tab ${viewMode === 'apps' ? 'active' : ''}`}
               onClick={() => setViewMode('apps')}
             >
-              按应用汇总
+              按应用
             </button>
             <button
               type="button"
@@ -443,9 +443,7 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
                               className="progress-fill"
                               style={{
                                 width: `${Math.min(100, app.memoryPercentOfTotal * 2.5)}%`,
-                                background: memHigh
-                                  ? 'linear-gradient(90deg, #f59e0b, #d97706)'
-                                  : 'linear-gradient(90deg, #0284c7, #06b6d4)',
+                                background: memHigh ? 'var(--warning)' : 'var(--accent)',
                               }}
                             />
                           </div>
@@ -538,7 +536,7 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
             <thead>
               <tr>
                 <th style={{ width: 82 }}>PID</th>
-                <th>进程名称与路径</th>
+                <th>进程名称</th>
                 <th style={{ width: 118, textAlign: 'right' }}>CPU</th>
                 <th style={{ width: 108, textAlign: 'right' }}>内存</th>
                 <th style={{ width: 86, textAlign: 'right' }}>操作</th>
@@ -627,10 +625,10 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
             onClick={() => setShowAll((s) => !s)}
           >
             {showAll
-              ? '收起列表（仅显示前排高占用项）'
-              : `展开查看更多（共 ${
+              ? '收起'
+              : `展开全部 (${
                   viewMode === 'apps' ? filteredApps.length : filteredProcs.length
-                } 项）`}
+                })`}
           </button>
         </div>
       )}
@@ -652,10 +650,10 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
                 </div>
                 <div>
                   <div id="proc-kill-title" style={{ fontWeight: 700, fontSize: 15 }}>
-                    确认结束正在运行的程序
+                    结束进程
                   </div>
                   <div className="muted tabular-nums" style={{ fontSize: 12, marginTop: 2 }}>
-                    {pendingKill.label} · {pendingKill.pids.length} 个进程 · 占用{' '}
+                    {pendingKill.label} · {pendingKill.pids.length} 进程 ·{' '}
                     {formatBytes(pendingKill.memoryBytes)}
                   </div>
                 </div>
@@ -672,7 +670,7 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
             </div>
 
             <div className="banner banner-warning">
-              <span>结束程序可能导致该应用尚未保存的数据丢失，请确认后再执行。</span>
+              <span>未保存的数据可能会丢失。</span>
             </div>
 
             <label
@@ -681,7 +679,7 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
                 cursor: 'pointer',
                 fontSize: 13,
                 padding: '9px 12px',
-                borderRadius: 9,
+                borderRadius: 'var(--radius-sm)',
                 background: 'var(--bg-subtle)',
                 border: '1px solid var(--border)',
               }}
@@ -691,7 +689,7 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
                 checked={forceKill}
                 onChange={(e) => setForceKill(e.target.checked)}
               />
-              <span>强制结束（SIGKILL / taskkill /F，用于卡死无响应的程序）</span>
+              <span>强制结束 (SIGKILL / taskkill /F)</span>
             </label>
 
             <div className="row" style={{ justifyContent: 'flex-end' }}>
@@ -710,9 +708,7 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
                 disabled={killing}
               >
                 <XCircle size={15} />
-                <span>
-                  {killing ? '正在结束...' : forceKill ? '确认强制结束' : '确认结束进程'}
-                </span>
+                <span>{killing ? '正在结束...' : forceKill ? '强制结束' : '结束进程'}</span>
               </button>
             </div>
           </div>
