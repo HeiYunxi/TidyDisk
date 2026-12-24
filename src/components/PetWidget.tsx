@@ -214,6 +214,7 @@ export const PetWidget: React.FC = () => {
 
   const mood = getMood(ramPct, cpuPct, diskPct);
   const palette = getMoodPalette(mood, accentColor);
+  const accentBtnPalette = ACCENT_CALM[accentColor];
 
   // Liquid Orb geometry
   const orbRadius = 35;
@@ -254,7 +255,10 @@ export const PetWidget: React.FC = () => {
       style={
         {
           opacity: effectiveOpacity,
-          '--pet-accent': palette.ring,
+          '--pet-accent': accentBtnPalette.gradFrom,
+          '--pet-accent-soft': accentBtnPalette.glow.replace(/[\d.]+\)$/, '0.13)'),
+          '--pet-accent-soft-hover': accentBtnPalette.glow.replace(/[\d.]+\)$/, '0.22)'),
+          '--pet-accent-border': accentBtnPalette.glow.replace(/[\d.]+\)$/, '0.22)'),
           '--pet-grad-from': palette.gradFrom,
           '--pet-grad-to': palette.gradTo,
         } as React.CSSProperties
@@ -321,13 +325,20 @@ export const PetWidget: React.FC = () => {
                   <stop offset="0%" stopColor="#fb7185" stopOpacity="0.48" />
                   <stop offset="100%" stopColor="#fb7185" stopOpacity="0" />
                 </radialGradient>
-                {/* Ambient shadow + gentle mood glow */}
-                <filter id="catDropShadow" x="-25%" y="-25%" width="150%" height="155%">
+                {/* Ambient shadow + gentle mood glow (generous bounds prevent edge clipping) */}
+                <filter
+                  id="catDropShadow"
+                  filterUnits="userSpaceOnUse"
+                  x="-16"
+                  y="-16"
+                  width="148"
+                  height="128"
+                >
                   <feDropShadow
                     dx="0"
-                    dy="5"
-                    stdDeviation="5.5"
-                    floodColor={dark ? 'rgba(0,0,0,0.48)' : 'rgba(15,23,42,0.16)'}
+                    dy="4"
+                    stdDeviation="4.5"
+                    floodColor={dark ? 'rgba(0,0,0,0.44)' : 'rgba(15,23,42,0.14)'}
                   />
                 </filter>
               </defs>
@@ -336,11 +347,11 @@ export const PetWidget: React.FC = () => {
               <ellipse
                 cx="58"
                 cy="58"
-                rx="38"
-                ry="26"
+                rx="34"
+                ry="22"
                 fill={palette.glow}
-                opacity={dark ? 0.42 : 0.28}
-                style={{ filter: 'blur(9px)' }}
+                opacity={dark ? 0.34 : 0.22}
+                style={{ filter: 'blur(8px)' }}
               />
 
               {/* Swishing curled tail on right side */}
@@ -351,7 +362,6 @@ export const PetWidget: React.FC = () => {
                   stroke="url(#mochiBody)"
                   strokeWidth="7.5"
                   strokeLinecap="round"
-                  filter="url(#catDropShadow)"
                 />
                 <path
                   d="M88 70 C99 67, 106 58, 102 47 C100 42, 95 42, 95 47"
@@ -691,40 +701,43 @@ export const PetWidget: React.FC = () => {
         </div>
       )}
 
-      {/* Sleek Frosted Dynamic-Island Telemetry Capsule */}
+      {/* Sleek Frosted Dynamic-Island Telemetry Capsule (data always visible; actions expand smoothly on hover) */}
       <div
-        className={`pet-pill ${skin === 'cat' ? 'pet-pill-perched' : ''}`}
+        className={`pet-pill ${skin === 'cat' ? 'pet-pill-perched' : ''} ${
+          hovered ? 'is-expanded' : ''
+        }`}
         style={{ cursor: locked ? 'default' : 'grab' }}
         onDoubleClick={() => void window.tidyApi.openMainWindow('dashboard')}
       >
-        {!hovered ? (
-          <div className="pet-stats">
-            <div className="pet-stat-row">
-              <span className="pet-dot" style={{ background: palette.ring }} />
-              <span className="pet-metric-label">RAM</span>
-              <strong>{Math.round(ramPct)}%</strong>
-              <span className="pet-sep">·</span>
-              <span className="pet-metric-label">CPU</span>
-              <strong>{Math.round(cpuPct)}%</strong>
-              {locked && <Lock size={10} style={{ opacity: 0.65, marginLeft: 2 }} />}
-            </div>
-            <div className="pet-mini-bar" aria-hidden="true">
-              <div
-                className="pet-mini-bar-fill"
-                style={{
-                  width: `${ramPct}%`,
-                  background: `linear-gradient(90deg, ${palette.gradFrom}, ${palette.gradTo})`,
-                }}
-              />
-            </div>
-            <div className="pet-disk-sub">主盘可用 {diskFreeText}</div>
+        <div className="pet-stats">
+          <div className="pet-stat-row">
+            <span className="pet-dot" style={{ background: palette.ring }} />
+            <span className="pet-metric-label">RAM</span>
+            <strong>{Math.round(ramPct)}%</strong>
+            <span className="pet-sep">·</span>
+            <span className="pet-metric-label">CPU</span>
+            <strong>{Math.round(cpuPct)}%</strong>
+            {locked && <Lock size={10} style={{ opacity: 0.65, marginLeft: 2 }} />}
           </div>
-        ) : (
+          <div className="pet-mini-bar" aria-hidden="true">
+            <div
+              className="pet-mini-bar-fill"
+              style={{
+                width: `${ramPct}%`,
+                background: `linear-gradient(90deg, ${palette.gradFrom}, ${palette.gradTo})`,
+              }}
+            />
+          </div>
+          <div className="pet-disk-sub">主盘可用 {diskFreeText}</div>
+        </div>
+
+        <div className={`pet-actions-drawer ${hovered ? 'open' : ''}`} aria-hidden={!hovered}>
           <div className="pet-actions">
             <button
               type="button"
               className="pet-btn"
               title="打开主界面"
+              tabIndex={hovered ? 0 : -1}
               onClick={() => void window.tidyApi.openMainWindow('dashboard')}
             >
               <LayoutDashboard size={12} />
@@ -735,6 +748,7 @@ export const PetWidget: React.FC = () => {
               className="pet-btn pet-btn-icon"
               title="快速查找文件"
               aria-label="快速查找文件"
+              tabIndex={hovered ? 0 : -1}
               onClick={() => void window.tidyApi.openMainWindow('search')}
             >
               <Search size={12} />
@@ -743,6 +757,7 @@ export const PetWidget: React.FC = () => {
               type="button"
               className="pet-btn"
               title="扫描清理"
+              tabIndex={hovered ? 0 : -1}
               onClick={() => void window.tidyApi.openMainWindow('cleaner')}
             >
               <Trash2 size={12} />
@@ -753,12 +768,13 @@ export const PetWidget: React.FC = () => {
               className="pet-btn pet-btn-icon pet-btn-muted"
               title="暂时隐藏桌宠"
               aria-label="暂时隐藏桌宠"
+              tabIndex={hovered ? 0 : -1}
               onClick={() => void window.tidyApi.toggleDesktopPet(false)}
             >
               <EyeOff size={12} />
             </button>
           </div>
-        )}
+        </div>
       </div>
     </div>
   );
