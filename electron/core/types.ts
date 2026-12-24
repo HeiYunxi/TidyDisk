@@ -300,6 +300,8 @@ export type PetSkin = 'cat' | 'orb' | 'pill';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 
+export type SurfaceStyle = 'frosted' | 'crystal' | 'solid';
+
 export interface AppSettings {
   minimizeToTray: boolean;
   showTrayStats: boolean;
@@ -312,6 +314,7 @@ export interface AppSettings {
   autoLaunch: boolean;
   deleteMode: DeleteMode;
   theme: ThemeMode;
+  surfaceStyle?: SurfaceStyle;
   aiConfig: AIProviderConfig;
   watchConfig: WatchOrganizeConfig;
   whitelistPaths: string[];

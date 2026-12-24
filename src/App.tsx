@@ -99,6 +99,7 @@ const FALLBACK_SETTINGS: AppSettings = {
   autoLaunch: false,
   deleteMode: 'trash',
   theme: 'light',
+  surfaceStyle: 'frosted',
   aiConfig: {
     enabled: false,
     baseUrl: 'https://api.openai.com/v1',
@@ -158,6 +159,12 @@ export function App() {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', effectiveTheme);
   }, [effectiveTheme]);
+
+  useEffect(() => {
+    const surface = settings.surfaceStyle || 'frosted';
+    document.documentElement.setAttribute('data-surface', surface);
+    document.documentElement.classList.toggle('is-mac-vibrancy', isMac);
+  }, [settings.surfaceStyle, isMac]);
 
   useEffect(() => {
     const width = sidebarCollapsed ? '68px' : '236px';

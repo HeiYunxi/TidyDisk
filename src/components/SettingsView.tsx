@@ -261,6 +261,53 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </button>
           </div>
         </div>
+
+        <div className="row-between" style={PREF_ROW_STYLE}>
+          <div style={{ paddingRight: 16 }}>
+            <div style={{ fontWeight: 600, fontSize: 13.5 }}>毛玻璃材质质感</div>
+            <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+              开启原生毛玻璃半透明磨砂与极光折射层，支持随时调整通透度
+            </div>
+          </div>
+          <div className="pill-tabs">
+            <button
+              type="button"
+              className={`pill-tab ${(draft.surfaceStyle ?? 'frosted') === 'frosted' ? 'active' : ''}`}
+              onClick={() =>
+                void saveImmediate(
+                  { ...draft, surfaceStyle: 'frosted' },
+                  '已切换为「标准毛玻璃」质感'
+                )
+              }
+            >
+              标准毛玻璃
+            </button>
+            <button
+              type="button"
+              className={`pill-tab ${draft.surfaceStyle === 'crystal' ? 'active' : ''}`}
+              onClick={() =>
+                void saveImmediate(
+                  { ...draft, surfaceStyle: 'crystal' },
+                  '已切换为「通透水晶」质感'
+                )
+              }
+            >
+              通透水晶
+            </button>
+            <button
+              type="button"
+              className={`pill-tab ${draft.surfaceStyle === 'solid' ? 'active' : ''}`}
+              onClick={() =>
+                void saveImmediate(
+                  { ...draft, surfaceStyle: 'solid' },
+                  '已切换为「经典纯色」质感'
+                )
+              }
+            >
+              经典纯色
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* Section 2: Desktop Pet */}

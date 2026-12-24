@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { AppSettings, ThemeMode } from './types';
+import { AppSettings, SurfaceStyle, ThemeMode } from './types';
 
 export const PET_OPACITY_MIN = 0.45;
 export const PET_OPACITY_MAX = 1.0;
@@ -10,6 +10,13 @@ export function normalizeTheme(value: unknown): ThemeMode {
     return value;
   }
   return DEFAULT_SETTINGS.theme;
+}
+
+export function normalizeSurfaceStyle(value: unknown): SurfaceStyle {
+  if (value === 'frosted' || value === 'crystal' || value === 'solid') {
+    return value;
+  }
+  return DEFAULT_SETTINGS.surfaceStyle ?? 'frosted';
 }
 
 export function clampPetOpacity(value: unknown): number {
@@ -31,6 +38,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoLaunch: false,
   deleteMode: 'trash',
   theme: 'light',
+  surfaceStyle: 'frosted',
   aiConfig: {
     enabled: false,
     baseUrl: 'https://api.openai.com/v1',
@@ -54,6 +62,7 @@ function normalizeSettings(parsed: Partial<AppSettings>): AppSettings {
     ...DEFAULT_SETTINGS,
     ...parsed,
     theme: normalizeTheme(parsed.theme),
+    surfaceStyle: normalizeSurfaceStyle(parsed.surfaceStyle),
     petOpacity: clampPetOpacity(parsed.petOpacity),
     petSnapToEdge:
       typeof parsed.petSnapToEdge === 'boolean'
