@@ -35,6 +35,37 @@ function getAppInitials(name: string): string {
   return cleaned.slice(0, 2);
 }
 
+const AppIconBadge: React.FC<{
+  name: string;
+  iconDataUrl?: string;
+  isProtected?: boolean;
+}> = ({ name, iconDataUrl, isProtected }) => {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [iconDataUrl]);
+
+  if (iconDataUrl && !imgFailed) {
+    return (
+      <img
+        src={iconDataUrl}
+        alt=""
+        aria-hidden="true"
+        className="proc-app-icon"
+        draggable={false}
+        onError={() => setImgFailed(true)}
+      />
+    );
+  }
+
+  return (
+    <span className={`proc-avatar ${isProtected ? 'protected' : ''}`} aria-hidden="true">
+      {getAppInitials(name)}
+    </span>
+  );
+};
+
 export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTerminated }) => {
   const [snapshot, setSnapshot] = useState<ProcessSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
@@ -363,12 +394,11 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
                           ) : (
                             <span style={{ width: 14, display: 'inline-block' }} />
                           )}
-                          <span
-                            className={`proc-avatar ${app.protected ? 'protected' : ''}`}
-                            aria-hidden="true"
-                          >
-                            {getAppInitials(app.appName)}
-                          </span>
+                          <AppIconBadge
+                            name={app.appName}
+                            iconDataUrl={app.iconDataUrl}
+                            isProtected={app.protected}
+                          />
                           <strong className="truncate">{app.appName}</strong>
                           {app.protected && (
                             <span
@@ -519,11 +549,20 @@ export const ProcessMonitorCard: React.FC<ProcessMonitorCardProps> = ({ onTermin
                 <tr key={proc.pid}>
                   <td className="mono muted">{proc.pid}</td>
                   <td style={{ maxWidth: 380 }}>
-                    <div className="row" style={{ gap: 6 }}>
-                      <strong className="truncate">{proc.name}</strong>
-                      {proc.protected && <span className="badge badge-neutral">系统</span>}
+                    <div className="row" style={{ gap: 9 }}>
+                      <AppIconBadge
+                        name={proc.appName || proc.name}
+                        iconDataUrl={proc.iconDataUrl}
+                        isProtected={proc.protected}
+                      />
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div className="row" style={{ gap: 6 }}>
+                          <strong className="truncate">{proc.name}</strong>
+                          {proc.protected && <span className="badge badge-neutral">系统</span>}
+                        </div>
+                        <div className="mono muted truncate">{proc.command}</div>
+                      </div>
                     </div>
-                    <div className="mono muted truncate">{proc.command}</div>
                   </td>
                   <td>
                     <div className="proc-cpu-cell">

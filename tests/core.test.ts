@@ -26,6 +26,7 @@ import {
 import {
   buildProcessSnapshot,
   computeWindowsCpuDeltas,
+  extractAppBundlePath,
   getRunningProcesses,
   isProtectedProcess,
   parsePsOutput,
@@ -564,6 +565,37 @@ describe('running apps and process monitor', () => {
     );
     expect(parsedWithDeltas.find((p) => p.pid === 1001)?.cpuPercent).toBe(25);
     expect(parsedWithDeltas.find((p) => p.pid === 1004)?.cpuPercent).toBe(0);
+  });
+
+  it('extracts outermost macOS .app bundle paths and Windows .exe paths for native icons', () => {
+    // macOS top-level .app and nested helper .app inside parent .app
+    expect(
+      extractAppBundlePath('/Applications/IntelliJ IDEA.app/Contents/MacOS/idea', 'darwin')
+    ).toBe('/Applications/IntelliJ IDEA.app');
+    expect(
+      extractAppBundlePath(
+        '/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/130/Helpers/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer)',
+        'darwin'
+      )
+    ).toBe('/Applications/Google Chrome.app');
+    // Bare CLI binaries return undefined so they keep the monogram fallback
+    expect(extractAppBundlePath('/usr/bin/java', 'darwin')).toBeUndefined();
+    expect(extractAppBundlePath('node', 'darwin')).toBeUndefined();
+
+    // Windows .exe paths
+    expect(
+      extractAppBundlePath('C:\\Program Files\\Microsoft VS Code\\Code.exe', 'win32')
+    ).toBe('C:\\Program Files\\Microsoft VS Code\\Code.exe');
+    expect(extractAppBundlePath('System', 'win32')).toBeUndefined();
+
+    // Verify buildProcessSnapshot propagates appPath onto AppProcessGroup
+    const procs = parsePsOutput(
+      '501 1 8.5 256000 /Applications/WeChat.app/Contents/MacOS/WeChat\n' +
+        '502 501 1.2 64000 /Applications/WeChat.app/Contents/MacOS/WeChat Helper\n'
+    );
+    const snap = buildProcessSnapshot(procs, 16 * 1024 * 1024 * 1024);
+    expect(snap.apps[0].appName).toBe('WeChat');
+    expect(snap.apps[0].appPath).toBe('/Applications/WeChat.app');
   });
 });
 

@@ -59,6 +59,36 @@ export function isProtectedProcess(pid: number, name: string, appName?: string):
 }
 
 /**
+ * Extracts the native application bundle / executable path for icon resolution.
+ * - macOS: outermost `.app` bundle path (e.g. `/Applications/Google Chrome.app`)
+ * - Windows: absolute `.exe` path (e.g. `C:\Program Files\...\Code.exe`)
+ */
+export function extractAppBundlePath(
+  command: string,
+  platform: NodeJS.Platform = process.platform
+): string | undefined {
+  const trimmed = (command || '').trim();
+  if (!trimmed) return undefined;
+
+  if (platform === 'win32') {
+    if (/^[a-zA-Z]:\\.*\.exe$/i.test(trimmed) || /^\\\\[^\\]+\\.*\.exe$/i.test(trimmed)) {
+      return trimmed;
+    }
+    return undefined;
+  }
+
+  // macOS (and POSIX): non-greedy match picks the outermost `.app` bundle,
+  // e.g. `/Applications/Google Chrome.app/Contents/.../Google Chrome Helper.app/...`
+  // -> `/Applications/Google Chrome.app`
+  const macAppMatch = trimmed.match(/^(.+?\.app)(?:\/|$)/i);
+  if (macAppMatch && macAppMatch[1] && macAppMatch[1].startsWith('/')) {
+    return macAppMatch[1];
+  }
+
+  return undefined;
+}
+
+/**
  * Extracts a friendly application name from a macOS/POSIX command path.
  * E.g. `/Applications/Google Chrome.app/Contents/.../Google Chrome Helper` -> `Google Chrome`
  */
@@ -107,6 +137,7 @@ export function parsePsOutput(output: string): ProcessInfo[] {
     const rssKb = Number(match[4]) || 0;
     const command = match[5].trim();
     const { name, appName } = extractFriendlyAppName(command);
+    const appPath = extractAppBundlePath(command, 'darwin');
 
     processes.push({
       pid,
@@ -116,6 +147,7 @@ export function parsePsOutput(output: string): ProcessInfo[] {
       cpuPercent: Number(cpuPercent.toFixed(1)),
       memoryBytes: rssKb * 1024,
       command,
+      appPath,
       protected: isProtectedProcess(pid, name, appName),
     });
   }
@@ -201,6 +233,7 @@ function rowsToProcessInfos(
     const memoryBytes = Math.max(0, Number(row.WorkingSet64) || 0);
     const command = row.Path || rawName;
     const cpuPercent = cpuPercentByPid?.get(pid) ?? 0;
+    const appPath = extractAppBundlePath(command, 'win32');
 
     processes.push({
       pid,
@@ -209,6 +242,7 @@ function rowsToProcessInfos(
       cpuPercent,
       memoryBytes,
       command,
+      appPath,
       protected: isProtectedProcess(pid, rawName, rawName),
     });
   }
@@ -253,6 +287,9 @@ export function buildProcessSnapshot(
     group.totalCpuPercent += proc.cpuPercent;
     group.totalMemoryBytes += proc.memoryBytes;
     if (proc.protected) group.protected = true;
+    if (!group.appPath && proc.appPath) {
+      group.appPath = proc.appPath;
+    }
     group.pids.push(proc.pid);
     group.processes.push(proc);
   }

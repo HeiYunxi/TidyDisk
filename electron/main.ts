@@ -694,6 +694,115 @@ function createWindow(): void {
   }
 }
 
+const APP_ICON_CACHE_MAX = 300;
+const appIconCache = new Map<string, string | null>();
+
+function findMacAppBundleFallback(appName: string): string | undefined {
+  if (process.platform !== 'darwin') return undefined;
+  const clean = appName.trim();
+  if (!clean || clean.includes('/') || clean.includes('\\') || clean.includes('..')) {
+    return undefined;
+  }
+  const candidates = [
+    `/Applications/${clean}.app`,
+    `/System/Applications/${clean}.app`,
+    `/System/Applications/Utilities/${clean}.app`,
+    `/System/Library/CoreServices/${clean}.app`,
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(candidate)) return candidate;
+    } catch {
+      // Ignore permission errors
+    }
+  }
+  return undefined;
+}
+
+async function resolveAppIconDataUrl(
+  appPath?: string,
+  appName?: string
+): Promise<string | undefined> {
+  const isMac = process.platform === 'darwin';
+  const isWin = process.platform === 'win32';
+  if (!isMac && !isWin) return undefined;
+
+  const cacheKey = (appPath || `name:${(appName || '').trim().toLowerCase()}`).trim();
+  if (!cacheKey || cacheKey === 'name:') return undefined;
+
+  if (appIconCache.has(cacheKey)) {
+    return appIconCache.get(cacheKey) ?? undefined;
+  }
+
+  let targetPath = appPath;
+  if (targetPath) {
+    try {
+      if (!fs.existsSync(targetPath)) {
+        targetPath = undefined;
+      }
+    } catch {
+      targetPath = undefined;
+    }
+  }
+
+  if (!targetPath && isMac && appName) {
+    targetPath = findMacAppBundleFallback(appName);
+  }
+
+  const validTarget =
+    targetPath &&
+    ((isMac && targetPath.toLowerCase().endsWith('.app')) ||
+      (isWin && targetPath.toLowerCase().endsWith('.exe')));
+
+  if (!validTarget || !targetPath) {
+    if (appIconCache.size >= APP_ICON_CACHE_MAX) {
+      appIconCache.clear();
+    }
+    appIconCache.set(cacheKey, null);
+    return undefined;
+  }
+
+  try {
+    const icon = await app.getFileIcon(targetPath, { size: 'normal' });
+    const dataUrl = icon && !icon.isEmpty() ? icon.toDataURL() : null;
+    if (appIconCache.size >= APP_ICON_CACHE_MAX) {
+      appIconCache.clear();
+    }
+    appIconCache.set(cacheKey, dataUrl);
+    return dataUrl ?? undefined;
+  } catch {
+    if (appIconCache.size >= APP_ICON_CACHE_MAX) {
+      appIconCache.clear();
+    }
+    appIconCache.set(cacheKey, null);
+    return undefined;
+  }
+}
+
+async function getRunningProcessesWithIcons() {
+  const snapshot = await getRunningProcesses();
+  const iconByAppKey = new Map<string, string>();
+
+  await Promise.all(
+    snapshot.apps.map(async (group) => {
+      const iconDataUrl = await resolveAppIconDataUrl(group.appPath, group.appName);
+      if (iconDataUrl) {
+        group.iconDataUrl = iconDataUrl;
+        iconByAppKey.set(group.appName.toLowerCase(), iconDataUrl);
+      }
+    })
+  );
+
+  for (const proc of snapshot.processes) {
+    const icon = iconByAppKey.get(proc.appName.toLowerCase());
+    if (icon) {
+      proc.iconDataUrl = icon;
+    }
+  }
+
+  return snapshot;
+}
+
 function registerIpcHandlers(): void {
   ipcMain.handle('system:snapshot', async () => {
     const snap = await getSystemSnapshot();
@@ -701,7 +810,7 @@ function registerIpcHandlers(): void {
     updateTrayFromSnapshot(snap);
     return snap;
   });
-  ipcMain.handle('process:list', () => getRunningProcesses());
+  ipcMain.handle('process:list', () => getRunningProcessesWithIcons());
   ipcMain.handle('process:terminate', (_e, pids: number[], force?: boolean) =>
     terminateProcesses(pids, force)
   );

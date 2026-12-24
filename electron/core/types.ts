@@ -392,6 +392,8 @@ export interface ProcessInfo {
   cpuPercent: number;
   memoryBytes: number;
   command: string;
+  appPath?: string;
+  iconDataUrl?: string;
   protected: boolean;
 }
 
@@ -402,6 +404,8 @@ export interface AppProcessGroup {
   totalMemoryBytes: number;
   memoryPercentOfTotal: number;
   protected: boolean;
+  appPath?: string;
+  iconDataUrl?: string;
   pids: number[];
   processes: ProcessInfo[];
 }
