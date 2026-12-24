@@ -541,7 +541,7 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
                   deleteMode === 'permanent' ? 'var(--danger)' : 'var(--text-secondary)',
               }}
             >
-              {deleteMode === 'permanent' ? '彻底删除模式' : '废纸篓安全模式'}
+              {deleteMode === 'permanent' ? '彻底删除' : '废纸篓模式'}
             </span>
             <button
               type="button"
@@ -631,9 +631,9 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
               <div
                 aria-hidden="true"
                 style={{
-                  width: 60,
-                  height: 60,
-                  borderRadius: 16,
+                  width: 56,
+                  height: 56,
+                  borderRadius: 14,
                   background: 'var(--accent-soft)',
                   color: 'var(--accent)',
                   display: 'flex',
@@ -642,23 +642,19 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
                   marginBottom: 4,
                 }}
               >
-                <Sparkles size={28} />
+                <Sparkles size={26} />
               </div>
-              <div style={{ fontWeight: 700, fontSize: 16.5, color: 'var(--text-primary)' }}>
-                一键体检可清理缓存与冗余文件
-              </div>
-              <div style={{ maxWidth: 480, fontSize: 13, lineHeight: 1.6 }}>
-                自动适配当前操作系统（macOS / Windows），扫描系统临时缓存、Chrome/Edge
-                浏览器缓存、npm/pip/Homebrew/Xcode 构建缓存与下载目录旧安装包，并按风险级别分组。
+              <div style={{ fontWeight: 700, fontSize: 16, color: 'var(--text-primary)' }}>
+                清理系统与应用缓存
               </div>
               <button
                 type="button"
                 className="btn btn-primary"
-                style={{ marginTop: 10 }}
+                style={{ marginTop: 8 }}
                 onClick={handleScanRules}
               >
                 <Sparkles size={15} aria-hidden="true" />
-                立即开始体检扫描
+                开始扫描
               </button>
             </div>
           )}
@@ -667,7 +663,7 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
             <div className="card empty-state" style={{ padding: '56px 24px' }}>
               <RefreshCw size={28} className="spin" color="var(--accent)" aria-hidden="true" />
               <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                正在深度扫描系统、浏览器与开发工具缓存...
+                正在扫描缓存...
               </div>
             </div>
           )}
@@ -752,36 +748,19 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
                   </div>
                 </div>
 
-                <div className="stack-sm" style={{ alignItems: 'flex-end', gap: 6 }}>
-                  <button
-                    type="button"
-                    className={`btn ${deleteMode === 'permanent' ? 'btn-danger' : 'btn-primary'}`}
-                    style={{ height: 40, padding: '0 18px', fontWeight: 600 }}
-                    disabled={selectedStats.paths.length === 0}
-                    onClick={() => setConfirmOpen(true)}
-                  >
-                    <Trash2 size={15} aria-hidden="true" />
-                    <span style={{ fontVariantNumeric: 'tabular-nums' }}>
-                      {deleteMode === 'permanent' ? '彻底删除所选' : '一键安全清理'} (
-                      {formatBytes(selectedStats.bytes)})
-                    </span>
-                  </button>
-                  <span
-                    className={`badge ${
-                      deleteMode === 'permanent' ? 'badge-caution' : 'badge-safe'
-                    }`}
-                  >
-                    {deleteMode === 'permanent' ? (
-                      <>
-                        <ShieldAlert size={11} aria-hidden="true" /> 彻底删除 · 强制二次确认
-                      </>
-                    ) : (
-                      <>
-                        <ShieldCheck size={11} aria-hidden="true" /> 默认移入废纸篓 · 可随时还原
-                      </>
-                    )}
+                <button
+                  type="button"
+                  className={`btn ${deleteMode === 'permanent' ? 'btn-danger' : 'btn-primary'}`}
+                  style={{ height: 40, padding: '0 18px', fontWeight: 600 }}
+                  disabled={selectedStats.paths.length === 0}
+                  onClick={() => setConfirmOpen(true)}
+                >
+                  <Trash2 size={15} aria-hidden="true" />
+                  <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+                    {deleteMode === 'permanent' ? '彻底删除所选' : '安全清理'} (
+                    {formatBytes(selectedStats.bytes)})
                   </span>
-                </div>
+                </button>
               </div>
 
               {/* Category Filter Strip */}
@@ -867,16 +846,15 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
                           </div>
                           <div style={{ minWidth: 0, flex: 1 }}>
                             <div className="row-wrap" style={{ gap: 6 }}>
-                              <strong style={{ fontSize: 14 }}>{rule.name}</strong>
+                              <strong style={{ fontSize: 14 }} title={rule.description}>
+                                {rule.name}
+                              </strong>
                               <span className={`badge ${riskInfo.badgeClass}`} title={riskInfo.tip}>
                                 {riskInfo.label}
                               </span>
                               <span className="badge badge-neutral">
                                 {CLEANER_CATEGORY_LABELS[rule.category]}
                               </span>
-                            </div>
-                            <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-                              {rule.description}
                             </div>
                           </div>
                         </div>
@@ -1001,12 +979,12 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
                 <Code2 size={19} />
               </div>
               <div>
-                <div style={{ fontWeight: 650, fontSize: 15 }}>开发者工作区构建垃圾扫描</div>
-                <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-                  {devRoot
-                    ? `当前目录：${devRoot}（共 ${devItems.length} 项 · ${formatBytes(devTotalBytes)}）`
-                    : '扫描代码仓库中的 node_modules、target、.next、dist、.venv 等构建产物目录'}
-                </div>
+                <div style={{ fontWeight: 650, fontSize: 15 }}>开发构建垃圾</div>
+                {devRoot && (
+                  <div className="muted mono truncate" style={{ fontSize: 12, marginTop: 2 }}>
+                    {devRoot} · {devItems.length} 项 · {formatBytes(devTotalBytes)}
+                  </div>
+                )}
               </div>
             </div>
             {devItems.length > 0 && (
@@ -1028,8 +1006,8 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
               <div
                 aria-hidden="true"
                 style={{
-                  width: 54,
-                  height: 54,
+                  width: 52,
+                  height: 52,
                   borderRadius: 14,
                   background: 'var(--warning-soft)',
                   color: 'var(--warning)',
@@ -1038,21 +1016,27 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
                   justifyContent: 'center',
                 }}
               >
-                <Code2 size={26} />
+                <Code2 size={24} />
               </div>
-              <div style={{ fontWeight: 650, color: 'var(--text-primary)' }}>
-                一键定位历史项目的巨型构建目录
+              <div style={{ fontWeight: 650, fontSize: 15.5, color: 'var(--text-primary)' }}>
+                扫描项目构建垃圾
               </div>
-              <div className="muted" style={{ fontSize: 12.5 }}>
-                点击上方「选择代码目录扫描」，快速释放数十 GB 闲置依赖与构建产物
-              </div>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ marginTop: 8 }}
+                onClick={handlePickAndScanDev}
+              >
+                <FolderSearch size={15} aria-hidden="true" />
+                选择代码目录
+              </button>
             </div>
           )}
 
           {devScanning && (
             <div className="empty-state" style={{ padding: '52px 24px' }}>
               <RefreshCw size={26} className="spin" color="var(--accent)" aria-hidden="true" />
-              <div>正在遍历项目目录并计算体积...</div>
+              <div>正在扫描构建目录...</div>
             </div>
           )}
 
@@ -1175,14 +1159,9 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
                 >
                   <Shield size={17} />
                 </div>
-                <div>
-                  <div className="card-title">
-                    清理路径白名单保护
-                    <span className="badge badge-safe">{whitelistPaths.length} 条</span>
-                  </div>
-                  <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-                    白名单中的目录及其子文件将在扫描中跳过，并在清理执行层强制拦截
-                  </div>
+                <div className="card-title">
+                  路径白名单
+                  <span className="badge badge-safe">{whitelistPaths.length} 条</span>
                 </div>
               </div>
               <button
@@ -1192,7 +1171,7 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
                 onClick={handleBrowseWhitelist}
               >
                 <FolderPlus size={14} aria-hidden="true" />
-                浏览并加入白名单
+                选择目录
               </button>
             </div>
 
@@ -1207,7 +1186,7 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
                     void handleAddWhitelistInput();
                   }
                 }}
-                placeholder="输入需要保护的目录路径（支持 ~ 或绝对路径），如 ~/Library/Caches/ImportantApp"
+                placeholder="输入保护目录路径..."
               />
               <button
                 type="button"
@@ -1216,7 +1195,7 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
                 onClick={handleAddWhitelistInput}
               >
                 <Plus size={14} aria-hidden="true" />
-                添加路径
+                添加
               </button>
             </div>
 
@@ -1224,7 +1203,7 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
               <div
                 className="muted"
                 style={{
-                  padding: '20px 14px',
+                  padding: '18px 14px',
                   textAlign: 'center',
                   border: '1px dashed var(--border-strong)',
                   borderRadius: 10,
@@ -1232,7 +1211,7 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
                   background: 'var(--bg-subtle)',
                 }}
               >
-                暂未配置白名单目录。可将不想被自动扫描清理的缓存目录、项目目录加入此处。
+                暂无白名单目录
               </div>
             ) : (
               <div
@@ -1305,14 +1284,9 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
                 >
                   <SlidersHorizontal size={17} />
                 </div>
-                <div>
-                  <div className="card-title">
-                    自定义清理规则
-                    <span className="badge badge-info">{customRules.length} 条</span>
-                  </div>
-                  <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-                    扩展常用软件临时目录，支持 JSON 导入与导出分享
-                  </div>
+                <div className="card-title">
+                  自定义规则
+                  <span className="badge badge-info">{customRules.length} 条</span>
                 </div>
               </div>
 
@@ -1390,9 +1364,7 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
                 }}
               >
                 <div className="row-between">
-                  <strong style={{ fontSize: 13 }}>
-                    粘贴规则 JSON（支持导出对象或 CleanerRule[] 数组）
-                  </strong>
+                  <strong style={{ fontSize: 13 }}>粘贴规则 JSON</strong>
                   <button
                     type="button"
                     className="btn btn-sm btn-ghost"
@@ -1440,7 +1412,7 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
                     className="input"
                     value={ruleName}
                     onChange={(e) => setRuleName(e.target.value)}
-                    placeholder="例如：微信临时缓存 / Figma 导出暂存"
+                    placeholder="如：微信临时缓存"
                   />
                 </div>
                 <div className="grid-2" style={{ gap: 10 }}>
@@ -1451,9 +1423,9 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
                       value={ruleRisk}
                       onChange={(e) => setRuleRisk(e.target.value as RiskLevel)}
                     >
-                      <option value="safe">安全可清 (safe)</option>
-                      <option value="moderate">建议核对 (moderate)</option>
-                      <option value="caution">谨慎清理 (caution)</option>
+                      <option value="safe">安全可清</option>
+                      <option value="moderate">建议核对</option>
+                      <option value="caution">谨慎清理</option>
                     </select>
                   </div>
                   <div className="stack-sm" style={{ gap: 5 }}>
@@ -1474,13 +1446,13 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
               </div>
 
               <div className="stack-sm" style={{ gap: 5 }}>
-                <label style={{ fontSize: 12, fontWeight: 600 }}>目标目录路径 *</label>
+                <label style={{ fontSize: 12, fontWeight: 600 }}>目标目录 *</label>
                 <div className="row" style={{ gap: 8 }}>
                   <input
                     className="input mono"
                     value={rulePath}
                     onChange={(e) => setRulePath(e.target.value)}
-                    placeholder="点击右侧浏览目录或手动输入路径，如 ~/Downloads/TempExports"
+                    placeholder="选择或输入目标路径..."
                   />
                   <button
                     type="button"
@@ -1494,12 +1466,12 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
               </div>
 
               <div className="stack-sm" style={{ gap: 5 }}>
-                <label style={{ fontSize: 12, fontWeight: 600 }}>规则说明（可选）</label>
+                <label style={{ fontSize: 12, fontWeight: 600 }}>备注（可选）</label>
                 <input
                   className="input"
                   value={ruleDesc}
                   onChange={(e) => setRuleDesc(e.target.value)}
-                  placeholder="简要描述该目录用途与清理影响，方便后续核对"
+                  placeholder="可选说明"
                 />
               </div>
 
@@ -1518,7 +1490,7 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
                     checked={ruleCleanContentsOnly}
                     onChange={(e) => setRuleCleanContentsOnly(e.target.checked)}
                   />
-                  仅清理目录内的子文件/子文件夹（保留该根目录本身）
+                  仅清理目录内容（保留目录本身）
                 </label>
                 <button
                   type="submit"
@@ -1526,7 +1498,7 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
                   disabled={!ruleName.trim() || !rulePath.trim() || savingConfig}
                 >
                   <Plus size={15} aria-hidden="true" />
-                  添加自定义规则
+                  添加规则
                 </button>
               </div>
             </form>
@@ -1536,7 +1508,7 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
               <div
                 className="muted"
                 style={{
-                  padding: '20px 14px',
+                  padding: '18px 14px',
                   textAlign: 'center',
                   border: '1px dashed var(--border-strong)',
                   borderRadius: 10,
@@ -1544,7 +1516,7 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
                   background: 'var(--bg-subtle)',
                 }}
               >
-                暂未添加自定义清理规则。填写上方表单即可扩展专属扫描目录。
+                暂无自定义规则
               </div>
             ) : (
               <div className="stack-sm">
@@ -1564,16 +1536,15 @@ export const CleanerView: React.FC<CleanerViewProps> = ({
                     >
                       <div style={{ minWidth: 0, flex: 1 }}>
                         <div className="row-wrap" style={{ gap: 6 }}>
-                          <strong style={{ fontSize: 13.5 }}>{rule.name}</strong>
+                          <strong style={{ fontSize: 13.5 }} title={rule.description}>
+                            {rule.name}
+                          </strong>
                           <span className={`badge ${riskInfo.badgeClass}`}>
                             {riskInfo.label}
                           </span>
                           <span className="badge badge-neutral">
                             {CLEANER_CATEGORY_LABELS[rule.category] || rule.category}
                           </span>
-                        </div>
-                        <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-                          {rule.description}
                         </div>
                         <div className="mono muted truncate" style={{ marginTop: 4 }}>
                           {rule.paths.join(' · ')}

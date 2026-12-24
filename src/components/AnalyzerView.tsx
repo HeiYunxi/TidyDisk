@@ -13,7 +13,6 @@ import {
   PieChart,
   RefreshCw,
   Trash2,
-  UploadCloud,
 } from 'lucide-react';
 import type {
   AnalysisResult,
@@ -183,8 +182,8 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
     <div className="stack-md drop-zone-container" {...dropProps}>
       <FolderDropOverlay
         visible={isDragging}
-        title="松开鼠标以载入目录 / 文件所在路径"
-        subtitle="拖入任意文件夹或文件，立即分析目录空间占用"
+        title="松开以分析目录"
+        subtitle="拖入文件夹即可开始空间分析"
       />
 
       {/* Top Command Bar: Path Input + Quick Directories */}
@@ -212,7 +211,7 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
                   void runAnalysis(targetPath);
                 }
               }}
-              placeholder="选择或输入要分析的目录路径（例如 Downloads、Desktop 或外接硬盘）"
+              placeholder="输入或选择目录路径..."
             />
           </div>
           <button
@@ -237,29 +236,23 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
           </button>
         </div>
 
-        <div className="row-between" style={{ flexWrap: 'wrap', gap: 8, paddingTop: 2 }}>
-          <div className="row-wrap" style={{ gap: 6 }}>
-            <span className="muted" style={{ fontSize: 12 }}>
-              快捷目录：
-            </span>
-            {quickDirs
-              .filter((d) => d.exists)
-              .map((dir) => (
-                <button
-                  key={dir.id}
-                  type="button"
-                  className={`btn btn-sm ${targetPath === dir.path ? 'btn-primary' : ''}`}
-                  disabled={scanning}
-                  onClick={() => runAnalysis(dir.path)}
-                >
-                  {dir.label}
-                </button>
-              ))}
-          </div>
-          <span className="row muted" style={{ fontSize: 11.5, gap: 5 }}>
-            <UploadCloud size={13} aria-hidden="true" />
-            支持直接拖入文件夹
+        <div className="row-wrap" style={{ gap: 6, paddingTop: 2 }}>
+          <span className="muted" style={{ fontSize: 12 }}>
+            快捷目录：
           </span>
+          {quickDirs
+            .filter((d) => d.exists)
+            .map((dir) => (
+              <button
+                key={dir.id}
+                type="button"
+                className={`btn btn-sm ${targetPath === dir.path ? 'btn-primary' : ''}`}
+                disabled={scanning}
+                onClick={() => runAnalysis(dir.path)}
+              >
+                {dir.label}
+              </button>
+            ))}
         </div>
       </div>
 
@@ -269,9 +262,9 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
           <div
             aria-hidden="true"
             style={{
-              width: 60,
-              height: 60,
-              borderRadius: 16,
+              width: 56,
+              height: 56,
+              borderRadius: 14,
               background: 'var(--accent-soft)',
               color: 'var(--accent)',
               display: 'flex',
@@ -280,14 +273,20 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
               marginBottom: 4,
             }}
           >
-            <HardDrive size={28} />
+            <HardDrive size={26} />
           </div>
-          <div style={{ fontWeight: 700, fontSize: 16.5, color: 'var(--text-primary)' }}>
-            目录空间占用可视化分析
+          <div style={{ fontWeight: 700, fontSize: 16, color: 'var(--text-primary)' }}>
+            分析目录空间占用
           </div>
-          <div style={{ maxWidth: 460, fontSize: 13, lineHeight: 1.6 }}>
-            点击上方快捷目录（如「下载」或「桌面」）、浏览任意文件夹或直接拖入窗口，即可洞察子目录占比、矩形树图与 Top 50 超大文件。
-          </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ marginTop: 8 }}
+            onClick={handleSelectFolder}
+          >
+            <FolderSearch size={15} aria-hidden="true" />
+            选择目录
+          </button>
         </div>
       )}
 
@@ -296,7 +295,7 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
         <div className="card empty-state" style={{ padding: '56px 24px' }}>
           <RefreshCw size={28} className="spin" color="var(--accent)" aria-hidden="true" />
           <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-            正在高速扫描目录树与文件体积...
+            正在分析目录...
           </div>
           <div className="mono muted" style={{ fontSize: 12 }}>
             {targetPath}
@@ -657,7 +656,7 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
                             style={{ textAlign: 'center', padding: 32 }}
                             className="muted"
                           >
-                            该目录下没有可展示的子项
+                            空目录
                           </td>
                         </tr>
                       )}
@@ -739,7 +738,7 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
                       className="muted"
                       style={{ padding: 28, gridColumn: '1 / -1', textAlign: 'center' }}
                     >
-                      该目录下没有可展示的子项
+                      空目录
                     </div>
                   )}
                 </div>

@@ -11,7 +11,6 @@ import {
   RefreshCw,
   ShieldCheck,
   Trash2,
-  UploadCloud,
   Wand2,
 } from 'lucide-react';
 import type {
@@ -154,8 +153,8 @@ export const DuplicatesView: React.FC<DuplicatesViewProps> = ({
     <div className="stack-md drop-zone-container" {...dropProps}>
       <FolderDropOverlay
         visible={isDragging}
-        title="松开鼠标以载入目录 / 文件所在路径"
-        subtitle="拖入任意文件夹或文件，立即开始重复文件与空目录查重"
+        title="松开以查重"
+        subtitle="拖入文件夹即可扫描重复文件"
       />
 
       {/* Top Command Card */}
@@ -183,7 +182,7 @@ export const DuplicatesView: React.FC<DuplicatesViewProps> = ({
                   void runScan(targetPath);
                 }
               }}
-              placeholder="选择要查重的文件夹（建议从 Downloads / Documents / Pictures 开始）"
+              placeholder="输入或选择要查重的目录..."
             />
           </div>
           <select
@@ -216,33 +215,27 @@ export const DuplicatesView: React.FC<DuplicatesViewProps> = ({
             onClick={() => runScan(targetPath)}
           >
             <RefreshCw size={15} className={scanning ? 'spin' : ''} aria-hidden="true" />
-            {scanning ? '哈希比对中...' : '开始查重'}
+            {scanning ? '扫描中...' : '开始查重'}
           </button>
         </div>
 
-        <div className="row-between" style={{ flexWrap: 'wrap', gap: 8, paddingTop: 2 }}>
-          <div className="row-wrap" style={{ gap: 6 }}>
-            <span className="muted" style={{ fontSize: 12 }}>
-              快捷目录：
-            </span>
-            {quickDirs
-              .filter((d) => d.exists && d.id !== 'apps')
-              .map((dir) => (
-                <button
-                  key={dir.id}
-                  type="button"
-                  className={`btn btn-sm ${targetPath === dir.path ? 'btn-primary' : ''}`}
-                  disabled={scanning}
-                  onClick={() => runScan(dir.path)}
-                >
-                  {dir.label}
-                </button>
-              ))}
-          </div>
-          <span className="row muted" style={{ fontSize: 11.5, gap: 5 }}>
-            <UploadCloud size={13} aria-hidden="true" />
-            支持拖入任意目录查重
+        <div className="row-wrap" style={{ gap: 6, paddingTop: 2 }}>
+          <span className="muted" style={{ fontSize: 12 }}>
+            快捷目录：
           </span>
+          {quickDirs
+            .filter((d) => d.exists && d.id !== 'apps')
+            .map((dir) => (
+              <button
+                key={dir.id}
+                type="button"
+                className={`btn btn-sm ${targetPath === dir.path ? 'btn-primary' : ''}`}
+                disabled={scanning}
+                onClick={() => runScan(dir.path)}
+              >
+                {dir.label}
+              </button>
+            ))}
         </div>
       </div>
 
@@ -267,9 +260,9 @@ export const DuplicatesView: React.FC<DuplicatesViewProps> = ({
           <div
             aria-hidden="true"
             style={{
-              width: 60,
-              height: 60,
-              borderRadius: 16,
+              width: 56,
+              height: 56,
+              borderRadius: 14,
               background: 'var(--warning-soft)',
               color: 'var(--warning)',
               display: 'flex',
@@ -278,14 +271,20 @@ export const DuplicatesView: React.FC<DuplicatesViewProps> = ({
               marginBottom: 4,
             }}
           >
-            <Copy size={28} />
+            <Copy size={26} />
           </div>
-          <div style={{ fontWeight: 700, fontSize: 16.5, color: 'var(--text-primary)' }}>
-            三级哈希极速查重 & 空目录扫描
+          <div style={{ fontWeight: 700, fontSize: 16, color: 'var(--text-primary)' }}>
+            查找重复文件与空目录
           </div>
-          <div style={{ maxWidth: 490, fontSize: 13, lineHeight: 1.6 }}>
-            先按文件大小初筛 → 再对比头尾 8KB 部分哈希 → 最后对候选集进行全量 SHA-256 校验，100% 精准识别完全一致的重复副本，并找出所有空文件夹。
-          </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ marginTop: 8 }}
+            onClick={handleBrowse}
+          >
+            <FolderSearch size={15} aria-hidden="true" />
+            选择目录扫描
+          </button>
         </div>
       )}
 
@@ -293,7 +292,7 @@ export const DuplicatesView: React.FC<DuplicatesViewProps> = ({
         <div className="card empty-state" style={{ padding: '56px 24px' }}>
           <RefreshCw size={28} className="spin" color="var(--accent)" aria-hidden="true" />
           <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-            正在执行三级 SHA-256 哈希比对与空目录检测...
+            正在扫描重复文件...
           </div>
         </div>
       )}
@@ -422,21 +421,21 @@ export const DuplicatesView: React.FC<DuplicatesViewProps> = ({
             <div className="row-wrap" style={{ gap: 8 }}>
               {subTab === 'duplicates' && result.groups.length > 0 && (
                 <>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => smartSelect('newest')}
-                  >
-                    <Wand2 size={13} aria-hidden="true" />
-                    智能保留最新副本
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => smartSelect('shortest')}
-                  >
-                    保留路径最短
-                  </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => smartSelect('newest')}
+                    >
+                      <Wand2 size={13} aria-hidden="true" />
+                      保留最新
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => smartSelect('shortest')}
+                    >
+                      保留最短路径
+                    </button>
                   {selectedDupPaths.size > 0 && (
                     <button
                       type="button"
@@ -487,9 +486,9 @@ export const DuplicatesView: React.FC<DuplicatesViewProps> = ({
             <div className="stack-sm">
               {result.groups.length === 0 ? (
                 <div className="card empty-state" style={{ padding: '48px 24px' }}>
-                  <CheckCircle2 size={34} color="var(--success)" aria-hidden="true" />
+                  <CheckCircle2 size={32} color="var(--success)" aria-hidden="true" />
                   <div style={{ fontWeight: 650, color: 'var(--text-primary)' }}>
-                    太棒了！该目录下未发现重复文件
+                    未发现重复文件
                   </div>
                 </div>
               ) : (
@@ -654,7 +653,7 @@ export const DuplicatesView: React.FC<DuplicatesViewProps> = ({
                 <div className="empty-state" style={{ padding: '48px 24px' }}>
                   <FolderMinus size={32} color="var(--success)" aria-hidden="true" />
                   <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                    当前目录下未发现空文件夹
+                    未发现空文件夹
                   </div>
                 </div>
               ) : (

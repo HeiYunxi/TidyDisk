@@ -62,72 +62,67 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
       aria-labelledby="confirm-delete-title"
       onClick={busy ? undefined : onCancel}
       style={{
-        background: 'rgba(7, 10, 18, 0.62)',
-        backdropFilter: 'blur(8px)',
+        background: 'rgba(9, 13, 20, 0.72)',
       }}
     >
       <div
         className="modal-panel stack-md"
         onClick={(e) => e.stopPropagation()}
         style={{
-          maxWidth: 500,
-          padding: 24,
-          borderRadius: 18,
+          maxWidth: 480,
+          padding: 22,
+          borderRadius: 14,
           border: `1px solid ${isPermanent ? 'var(--danger)' : 'var(--border-strong)'}`,
           boxShadow: 'var(--shadow-md)',
         }}
       >
-        {/* Header with soft tinted circular icon badge */}
+        {/* Header */}
         <div className="row-between" style={{ alignItems: 'flex-start' }}>
-          <div className="row" style={{ gap: 14, alignItems: 'center' }}>
+          <div className="row" style={{ gap: 12, alignItems: 'center' }}>
             <div
               aria-hidden="true"
               style={{
-                width: 46,
-                height: 46,
-                borderRadius: '50%',
+                width: 40,
+                height: 40,
+                borderRadius: 10,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 flexShrink: 0,
                 background: isPermanent ? 'var(--danger-soft)' : 'var(--accent-soft)',
                 color: isPermanent ? 'var(--danger)' : 'var(--accent)',
-                boxShadow: isPermanent
-                  ? '0 0 0 5px var(--danger-soft)'
-                  : '0 0 0 5px var(--accent-soft)',
               }}
             >
-              {isPermanent ? <AlertTriangle size={22} /> : <Trash2 size={21} />}
+              {isPermanent ? <AlertTriangle size={20} /> : <Trash2 size={19} />}
             </div>
             <div>
               <h3
                 id="confirm-delete-title"
                 style={{
                   fontWeight: 700,
-                  fontSize: 16,
+                  fontSize: 15.5,
                   letterSpacing: '-0.015em',
                   color: 'var(--text-primary)',
                   margin: 0,
                 }}
               >
-                {isPermanent ? '二次确认：彻底删除文件' : '确认移入系统废纸篓'}
+                {isPermanent ? '确认彻底删除' : '确认移入废纸篓'}
               </h3>
               <div
                 className="row"
                 style={{
                   gap: 6,
-                  marginTop: 4,
+                  marginTop: 3,
                   fontSize: 12.5,
                   color: 'var(--text-muted)',
                   fontVariantNumeric: 'tabular-nums',
                 }}
               >
                 <span>
-                  共 <strong style={{ color: 'var(--text-primary)' }}>{itemCount}</strong> 项
+                  <strong style={{ color: 'var(--text-primary)' }}>{itemCount}</strong> 项
                 </span>
                 <span>·</span>
                 <span>
-                  预计释放{' '}
                   <strong style={{ color: isPermanent ? 'var(--danger)' : 'var(--accent)' }}>
                     {formatBytes(totalBytes)}
                   </strong>
@@ -148,31 +143,31 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
           </button>
         </div>
 
-        {/* Mode explanation banner */}
+        {/* Short 1-line warning */}
         <div
           className={`banner ${isPermanent ? 'banner-danger' : 'banner-info'}`}
-          style={{ padding: '11px 14px', borderRadius: 11, fontSize: 12.5, lineHeight: 1.5 }}
+          style={{ padding: '10px 12px', borderRadius: 10, fontSize: 12.5 }}
         >
-          <div className="row" style={{ gap: 9, alignItems: 'flex-start' }}>
+          <div className="row" style={{ gap: 8 }}>
             {isPermanent ? (
-              <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+              <AlertTriangle size={14} style={{ flexShrink: 0 }} aria-hidden="true" />
             ) : (
-              <ShieldCheck size={15} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+              <ShieldCheck size={14} style={{ flexShrink: 0 }} aria-hidden="true" />
             )}
             <span>
               {isPermanent
-                ? '当前处于“彻底删除”模式，文件将被直接从磁盘永久移除且无法从废纸篓 / 回收站恢复。'
-                : '安全模式：文件将被移入系统废纸篓 / 回收站，如误操作可随时手动还原。'}
+                ? '文件将被永久删除，无法恢复。'
+                : '文件将移入废纸篓，可随时还原。'}
             </span>
           </div>
         </div>
 
-        {/* Scrollable affected items preview box */}
+        {/* Affected items preview */}
         {samplePaths.length > 0 && (
           <div
             style={{
               background: 'var(--bg-subtle)',
-              borderRadius: 12,
+              borderRadius: 10,
               border: '1px solid var(--border)',
               overflow: 'hidden',
             }}
@@ -180,7 +175,7 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
             <div
               className="row-between"
               style={{
-                padding: '8px 12px',
+                padding: '7px 12px',
                 borderBottom: '1px solid var(--border)',
                 fontSize: 11.5,
                 color: 'var(--text-muted)',
@@ -188,10 +183,10 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
             >
               <span className="row" style={{ gap: 5 }}>
                 <FileText size={12} aria-hidden="true" />
-                待处理路径预览
+                待删除路径
               </span>
               <span style={{ fontVariantNumeric: 'tabular-nums' }}>
-                显示 {Math.min(8, samplePaths.length)} / {samplePaths.length} 项
+                {Math.min(8, samplePaths.length)} / {samplePaths.length}
               </span>
             </div>
             <div style={{ padding: '8px 12px', maxHeight: 156, overflowY: 'auto' }}>
@@ -220,7 +215,7 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
                     fontVariantNumeric: 'tabular-nums',
                   }}
                 >
-                  … 以及另外 {samplePaths.length - 8} 项文件或目录
+                  … 另外 {samplePaths.length - 8} 项
                 </div>
               )}
             </div>
@@ -234,13 +229,12 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
             style={{
               cursor: 'pointer',
               fontSize: 12.5,
-              padding: '10px 12px',
+              padding: '9px 12px',
               borderRadius: 10,
               background: 'var(--bg-subtle)',
               border: `1px solid ${acknowledged ? 'var(--danger)' : 'var(--border)'}`,
               color: 'var(--text-primary)',
-              gap: 9,
-              transition: 'border-color 0.15s ease',
+              gap: 8,
             }}
           >
             <input
@@ -249,7 +243,7 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
               onChange={(e) => setAcknowledged(e.target.checked)}
               style={{ accentColor: 'var(--danger)' }}
             />
-            <span>我已核对待删除项目，确认彻底删除且不可恢复</span>
+            <span>确认永久删除且无法恢复</span>
           </label>
         )}
 
@@ -269,7 +263,7 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
             className="btn"
             onClick={onCancel}
             disabled={busy}
-            style={{ minWidth: 88 }}
+            style={{ minWidth: 84 }}
           >
             取消
           </button>
@@ -278,14 +272,14 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
             className={`btn ${isPermanent ? 'btn-danger' : 'btn-primary'}`}
             onClick={onConfirm}
             disabled={!canConfirm}
-            style={{ minWidth: 132 }}
+            style={{ minWidth: 120 }}
           >
             <Trash2 size={15} aria-hidden="true" />
             {busy
-              ? '正在清理...'
+              ? '清理中...'
               : isPermanent
-              ? '确认彻底删除'
-              : '确认移入废纸篓'}
+              ? '彻底删除'
+              : '移入废纸篓'}
           </button>
         </div>
       </div>

@@ -209,21 +209,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             >
               <Palette size={15} />
             </div>
-            <div>
-              <div style={{ fontWeight: 650, fontSize: 14 }}>外观与主题</div>
-            </div>
+            <div style={{ fontWeight: 650, fontSize: 14 }}>外观与主题</div>
           </div>
-          <span className="muted" style={{ fontSize: 11.5 }}>
-            选项更改即时生效
-          </span>
         </div>
 
         <div className="row-between" style={PREF_ROW_STYLE}>
           <div style={{ paddingRight: 16 }}>
             <div style={{ fontWeight: 600, fontSize: 13.5 }}>界面色彩主题</div>
-            <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-              在清透明亮与深邃暗色桌面风格之间自由切换
-            </div>
           </div>
           <div className="pill-tabs">
             <button
@@ -275,57 +267,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         <div className="row-between" style={PREF_ROW_STYLE}>
           <div style={{ paddingRight: 16 }}>
-            <div style={{ fontWeight: 600, fontSize: 13.5 }}>毛玻璃材质质感</div>
-            <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-              开启原生毛玻璃半透明磨砂与极光折射层，支持随时调整通透度
-            </div>
-          </div>
-          <div className="pill-tabs">
-            <button
-              type="button"
-              className={`pill-tab ${(draft.surfaceStyle ?? 'frosted') === 'frosted' ? 'active' : ''}`}
-              onClick={() =>
-                void saveImmediate(
-                  { ...draft, surfaceStyle: 'frosted' },
-                  '已切换为「标准毛玻璃」质感'
-                )
-              }
-            >
-              标准毛玻璃
-            </button>
-            <button
-              type="button"
-              className={`pill-tab ${draft.surfaceStyle === 'crystal' ? 'active' : ''}`}
-              onClick={() =>
-                void saveImmediate(
-                  { ...draft, surfaceStyle: 'crystal' },
-                  '已切换为「通透水晶」质感'
-                )
-              }
-            >
-              通透水晶
-            </button>
-            <button
-              type="button"
-              className={`pill-tab ${draft.surfaceStyle === 'solid' ? 'active' : ''}`}
-              onClick={() =>
-                void saveImmediate(
-                  { ...draft, surfaceStyle: 'solid' },
-                  '已切换为「经典纯色」质感'
-                )
-              }
-            >
-              经典纯色
-            </button>
-          </div>
-        </div>
-
-        <div className="row-between" style={PREF_ROW_STYLE}>
-          <div style={{ paddingRight: 16 }}>
             <div style={{ fontWeight: 600, fontSize: 13.5 }}>主题强调色</div>
-            <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-              清爽无紫配色方案，实时同步按钮、选中态与毛玻璃极光色温
-            </div>
           </div>
           <div className="pill-tabs">
             {(
@@ -356,7 +298,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       borderRadius: '50%',
                       background: opt.dot,
                       display: 'inline-block',
-                      boxShadow: `0 0 0 2px ${opt.dot}26`,
                     }}
                   />
                   {opt.label}
@@ -397,11 +338,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
         <div className="row-between" style={PREF_ROW_STYLE}>
-          <div style={{ paddingRight: 16 }}>
-            <div style={{ fontWeight: 600, fontSize: 13.5 }}>开启桌面悬浮监控桌宠</div>
-            <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-              实时感知内存 / CPU / 磁盘负载并变换状态，支持自由拖动与一键清理
-            </div>
+          <div style={{ fontWeight: 600, fontSize: 13.5, paddingRight: 16 }}>
+            开启桌面悬浮监控桌宠
           </div>
           <button
             type="button"
@@ -420,12 +358,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
         <div className="row-between" style={PREF_ROW_STYLE}>
-          <div style={{ paddingRight: 16 }}>
-            <div style={{ fontWeight: 600, fontSize: 13.5 }}>桌宠外观皮肤</div>
-            <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-              也可右键桌宠快捷切换皮肤，窗口尺寸将自动适配
-            </div>
-          </div>
+          <div style={{ fontWeight: 600, fontSize: 13.5, paddingRight: 16 }}>桌宠外观皮肤</div>
           <div className="pill-tabs">
             <button
               type="button"
@@ -458,12 +391,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
         <div className="row-between" style={PREF_ROW_STYLE}>
-          <div style={{ paddingRight: 16 }}>
-            <div style={{ fontWeight: 600, fontSize: 13.5 }}>桌宠透明度</div>
-            <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-              调整桌面悬浮可见度（45%–100%），鼠标悬停时自动提升清晰度
-            </div>
-          </div>
+          <div style={{ fontWeight: 600, fontSize: 13.5, paddingRight: 16 }}>桌宠透明度</div>
           <div className="row" style={{ gap: 10, minWidth: 210 }}>
             <input
               type="range"
@@ -494,12 +422,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
         <div className="row-between" style={PREF_ROW_STYLE}>
-          <div style={{ paddingRight: 16 }}>
-            <div style={{ fontWeight: 600, fontSize: 13.5 }}>靠边自动吸附</div>
-            <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-              拖动桌宠靠近屏幕边缘时自动贴合对齐，防止拖出可视区域
-            </div>
-          </div>
+          <div style={{ fontWeight: 600, fontSize: 13.5, paddingRight: 16 }}>靠边自动吸附</div>
           <button
             type="button"
             role="switch"
@@ -517,12 +440,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
         <div className="row-between" style={PREF_ROW_STYLE}>
-          <div style={{ paddingRight: 16 }}>
-            <div style={{ fontWeight: 600, fontSize: 13.5 }}>锁定桌宠位置</div>
-            <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-              固定在当前屏幕坐标，避免日常操作误触拖动
-            </div>
-          </div>
+          <div style={{ fontWeight: 600, fontSize: 13.5, paddingRight: 16 }}>锁定桌宠位置</div>
           <button
             type="button"
             role="switch"
@@ -562,22 +480,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             >
               <Shield size={15} />
             </div>
-            <div style={{ fontWeight: 650, fontSize: 14 }}>系统托盘与清理安全策略</div>
+            <div style={{ fontWeight: 650, fontSize: 14 }}>系统托盘与安全删除</div>
           </div>
           <span
             className={`badge ${draft.deleteMode === 'trash' ? 'badge-safe' : 'badge-caution'}`}
           >
-            {draft.deleteMode === 'trash' ? '废纸篓安全保护' : '彻底删除模式'}
+            {draft.deleteMode === 'trash' ? '废纸篓保护' : '彻底删除'}
           </span>
         </div>
 
         <div className="row-between" style={PREF_ROW_STYLE}>
-          <div style={{ paddingRight: 16 }}>
-            <div style={{ fontWeight: 600, fontSize: 13.5 }}>默认文件删除方式</div>
-            <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-              强烈建议保持「移入废纸篓」；切换为「彻底删除」时每次清理均强制二次确认
-            </div>
-          </div>
+          <div style={{ fontWeight: 600, fontSize: 13.5, paddingRight: 16 }}>默认删除方式</div>
           <div className="pill-tabs">
             <button
               type="button"
@@ -589,7 +502,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 )
               }
             >
-              移入废纸篓（推荐）
+              <span className="row" style={{ gap: 5 }}>
+                移入废纸篓
+                <span className="badge badge-safe" style={{ fontSize: 10, padding: '1px 5px' }}>
+                  推荐
+                </span>
+              </span>
             </button>
             <button
               type="button"
@@ -607,11 +525,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
         <div className="row-between" style={PREF_ROW_STYLE}>
-          <div style={{ paddingRight: 16 }}>
-            <div style={{ fontWeight: 600, fontSize: 13.5 }}>开机自动启动 TidyDisk</div>
-            <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-              登录系统时静默启动，配合托盘驻留与自动整理守护实现全天候无感维护
-            </div>
+          <div style={{ fontWeight: 600, fontSize: 13.5, paddingRight: 16 }}>
+            开机自动启动 TidyDisk
           </div>
           <button
             type="button"
@@ -630,19 +545,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
         <div className="row-between" style={PREF_ROW_STYLE}>
-          <div style={{ paddingRight: 16 }}>
-            <div style={{ fontWeight: 600, fontSize: 13.5 }}>
-              关闭窗口时最小化到系统托盘 / 菜单栏
-            </div>
-            <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-              关闭主窗口后保持后台轻量驻留，可随时查看内存与磁盘剩余空间
-            </div>
+          <div style={{ fontWeight: 600, fontSize: 13.5, paddingRight: 16 }}>
+            关闭窗口最小化到托盘
           </div>
           <button
             type="button"
             role="switch"
             aria-checked={draft.minimizeToTray}
-            aria-label="关闭窗口时最小化到系统托盘"
+            aria-label="关闭窗口最小化到托盘"
             className={`switch ${draft.minimizeToTray ? 'on' : ''}`}
             onClick={() => {
               const nextVal = !draft.minimizeToTray;
@@ -656,19 +566,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         {isMac && (
           <div className="row-between" style={PREF_ROW_STYLE}>
-            <div style={{ paddingRight: 16 }}>
-              <div style={{ fontWeight: 600, fontSize: 13.5 }}>
-                macOS 顶部菜单栏实时显示内存占用 %
-              </div>
-              <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-                在顶部状态栏图标旁展示当前内存使用百分比
-              </div>
+            <div style={{ fontWeight: 600, fontSize: 13.5, paddingRight: 16 }}>
+              菜单栏显示实时内存占用
             </div>
             <button
               type="button"
               role="switch"
               aria-checked={draft.showTrayStats}
-              aria-label="macOS 顶部菜单栏实时显示内存占用"
+              aria-label="菜单栏显示实时内存占用"
               className={`switch ${draft.showTrayStats ? 'on' : ''}`}
               onClick={() => {
                 const nextVal = !draft.showTrayStats;
@@ -682,7 +587,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         )}
       </div>
 
-      {/* Section 4: Thumbnail Cache Management with Visual Storage Bar */}
+      {/* Section 4: Thumbnail Cache Management */}
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
         <div
           className="row-between"
@@ -706,68 +611,52 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
             <div style={{ fontWeight: 650, fontSize: 14 }}>缩略图缓存管理</div>
           </div>
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost"
-            onClick={() => void loadCacheStats()}
-            disabled={loadingCache}
-            title="刷新缓存统计"
-          >
-            <RefreshCw size={13} className={loadingCache ? 'spin' : ''} aria-hidden="true" />
-            刷新
-          </button>
-        </div>
-
-        <div className="stack-sm" style={{ padding: '16px 20px', borderTop: '1px solid var(--border)' }}>
-          <div className="row-between" style={{ flexWrap: 'wrap', gap: 12 }}>
-            <div style={{ fontVariantNumeric: 'tabular-nums' }}>
-              <div className="row" style={{ gap: 8 }}>
-                <span style={{ fontWeight: 700, fontSize: 15 }}>
-                  {cacheStats ? formatBytes(cacheStats.totalBytes) : '--'}
-                </span>
-                <span className="muted" style={{ fontSize: 12.5 }}>
-                  / 150 MB 自动上限 ·{' '}
-                  {cacheStats ? `${cacheStats.fileCount.toLocaleString()} 个缓存文件` : '统计中...'}
-                </span>
-              </div>
-              <div className="muted" style={{ fontSize: 12, marginTop: 3 }}>
-                用于加速画廊、快速查找及 HEIC / 视频 / PDF 缩略图加载，清空后按需自动重建
-              </div>
-            </div>
-
+          <div className="row" style={{ gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={() => void loadCacheStats()}
+              disabled={loadingCache}
+              title="刷新缓存统计"
+            >
+              <RefreshCw size={13} className={loadingCache ? 'spin' : ''} aria-hidden="true" />
+              刷新
+            </button>
             <button
               type="button"
               className="btn btn-sm"
               onClick={() => void handleClearThumbnailCache()}
               disabled={clearingCache || (cacheStats !== null && cacheStats.fileCount === 0)}
             >
-              <Trash2 size={14} aria-hidden="true" />
-              {clearingCache ? '清空中...' : '清空缩略图缓存'}
+              <Trash2 size={13} aria-hidden="true" />
+              {clearingCache ? '清空中...' : '清空缓存'}
             </button>
           </div>
+        </div>
 
-          {/* Visual Cache Usage Bar */}
-          <div className="stack-sm" style={{ gap: 5, marginTop: 4 }}>
-            <div className="progress-track" style={{ height: 8 }}>
-              <div
-                className="progress-fill"
-                style={{
-                  width: `${cacheUsagePct}%`,
-                  background:
-                    cacheUsagePct > 85
-                      ? 'var(--warning)'
-                      : 'var(--accent)',
-                  borderRadius: 99,
-                }}
-              />
-            </div>
+        <div className="stack-sm" style={{ padding: '14px 20px', borderTop: '1px solid var(--border)', gap: 8 }}>
+          <div className="row-between" style={{ fontVariantNumeric: 'tabular-nums', fontSize: 13 }}>
+            <span>
+              已用{' '}
+              <strong>{cacheStats ? formatBytes(cacheStats.totalBytes) : '--'}</strong>
+              <span className="muted">
+                {' '}
+                / 150 MB · {cacheStats ? `${cacheStats.fileCount.toLocaleString()} 个文件` : '...'}
+              </span>
+            </span>
+            <span className="muted" style={{ fontSize: 12 }}>
+              {cacheUsagePct.toFixed(0)}%
+            </span>
+          </div>
+          <div className="progress-track" style={{ height: 7 }}>
             <div
-              className="row-between muted"
-              style={{ fontSize: 11.5, fontVariantNumeric: 'tabular-nums' }}
-            >
-              <span>已使用 {cacheUsagePct.toFixed(1)}% 配额</span>
-              <span>超过 150 MB 或 14 天未访问将自动 LRU 回收</span>
-            </div>
+              className="progress-fill"
+              style={{
+                width: `${cacheUsagePct}%`,
+                background: cacheUsagePct > 85 ? 'var(--warning)' : 'var(--accent)',
+                borderRadius: 99,
+              }}
+            />
           </div>
         </div>
       </div>
@@ -794,11 +683,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             >
               <Bot size={16} />
             </div>
-            <div>
-              <div style={{ fontWeight: 650, fontSize: 14 }}>
-                AI 智能整理接口（OpenAI 兼容协议）
-              </div>
-            </div>
+            <div style={{ fontWeight: 650, fontSize: 14 }}>AI 智能整理接口</div>
           </div>
 
           <div className="row" style={{ gap: 8 }}>
@@ -826,19 +711,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
         <div className="stack-md" style={{ padding: '16px 20px', borderTop: '1px solid var(--border)' }}>
-          <div className="banner banner-info" style={{ fontSize: 12.5 }}>
-            <div className="row" style={{ gap: 8 }}>
-              <Terminal size={15} style={{ flexShrink: 0 }} aria-hidden="true" />
-              <span>
-                隐私保护：调用 AI 智能整理时，仅发送<strong>文件名、扩展名、体积与日期</strong>
-                元数据，绝不上传文件内容。支持本地 Ollama 离线运行。
-              </span>
-            </div>
-          </div>
-
           <div className="row-wrap" style={{ gap: 8 }}>
             <span className="muted" style={{ fontSize: 12, fontWeight: 550 }}>
-              预设服务商：
+              预设：
             </span>
             {AI_PRESETS.map((preset) => {
               const isSelected = draft.aiConfig.baseUrl === preset.baseUrl;
@@ -868,7 +743,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           <div className="grid-2">
             <div className="stack-sm" style={{ gap: 6 }}>
-              <label style={{ fontSize: 12.5, fontWeight: 600 }}>API Base URL</label>
+              <label style={{ fontSize: 12.5, fontWeight: 600 }}>接口地址</label>
               <input
                 className="input mono"
                 value={draft.aiConfig.baseUrl}
@@ -884,7 +759,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             <div className="stack-sm" style={{ gap: 6 }}>
-              <label style={{ fontSize: 12.5, fontWeight: 600 }}>模型名称 (Model)</label>
+              <label style={{ fontSize: 12.5, fontWeight: 600 }}>模型</label>
               <input
                 className="input mono"
                 value={draft.aiConfig.model}
@@ -901,9 +776,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
 
           <div className="stack-sm" style={{ gap: 6 }}>
-            <label style={{ fontSize: 12.5, fontWeight: 600 }}>
-              API Key（使用本地 Ollama 时可留空）
-            </label>
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>API Key</label>
             <input
               type="password"
               className="input mono"
@@ -915,14 +788,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   aiConfig: { ...draft.aiConfig, apiKey: e.target.value },
                 });
               }}
-              placeholder="sk-..."
+              placeholder="sk-...（Ollama 可留空）"
             />
           </div>
 
           <div className="stack-sm" style={{ gap: 6 }}>
-            <label style={{ fontSize: 12.5, fontWeight: 600 }}>
-              自定义整理偏好提示词（可选）
-            </label>
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>自定义提示词</label>
             <textarea
               className="textarea"
               value={draft.aiConfig.customPrompt || ''}
@@ -932,7 +803,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   aiConfig: { ...draft.aiConfig, customPrompt: e.target.value },
                 })
               }
-              placeholder="例如：把发票、账单类 PDF 单独放到「财务票据」目录，不要修改原始文件名"
+              placeholder="如：把发票 PDF 放到「财务票据」目录"
             />
           </div>
 
@@ -958,41 +829,36 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           )}
 
           <div
-            className="row-between"
+            className="row"
             style={{
+              justifyContent: 'flex-end',
               paddingTop: 12,
               borderTop: '1px solid var(--border)',
-              flexWrap: 'wrap',
-              gap: 10,
+              gap: 8,
             }}
           >
-            <span className="muted" style={{ fontSize: 12 }}>
-              修改接口字段后请点击右侧「保存配置」持久化
-            </span>
-            <div className="row" style={{ gap: 8 }}>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => void handleTestAiConnection()}
-                disabled={testingAi || !draft.aiConfig.baseUrl.trim()}
-              >
-                {testingAi ? (
-                  <RefreshCw size={15} className="spin" aria-hidden="true" />
-                ) : (
-                  <PlugZap size={15} aria-hidden="true" />
-                )}
-                {testingAi ? '正在测试...' : '测试连接'}
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => void handleSaveAiConfig()}
-                disabled={savingAi}
-              >
-                <Save size={15} aria-hidden="true" />
-                {savingAi ? '保存中...' : '保存配置'}
-              </button>
-            </div>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void handleTestAiConnection()}
+              disabled={testingAi || !draft.aiConfig.baseUrl.trim()}
+            >
+              {testingAi ? (
+                <RefreshCw size={15} className="spin" aria-hidden="true" />
+              ) : (
+                <PlugZap size={15} aria-hidden="true" />
+              )}
+              {testingAi ? '测试中...' : '测试连接'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void handleSaveAiConfig()}
+              disabled={savingAi}
+            >
+              <Save size={15} aria-hidden="true" />
+              {savingAi ? '保存中...' : '保存配置'}
+            </button>
           </div>
         </div>
       </div>
