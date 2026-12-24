@@ -2972,6 +2972,250 @@ html.is-mac-vibrancy[data-theme='dark'][data-surface='crystal'] .sidebar {
     radial-gradient(520px circle at 22% 92%, rgba(148, 163, 184, 0.12), transparent 58%);
 }
 
+/* ==================== PROGRAMMER / TERMINAL TECH THEME (DEV) ==================== */
+/* Carbon Terminal Glass + Engineering Blueprint Grid + Phosphor Emerald & Cyan HUD */
+:root[data-style='dev'] {
+  --font-tech-mono: 'JetBrains Mono', 'SF Mono', 'Fira Code', ui-monospace, Menlo, Monaco,
+    Consolas, 'PingFang SC', 'Microsoft YaHei', monospace;
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 11px;
+
+  --bg-app: #060a0e;
+  --bg-sidebar: rgba(7, 12, 17, 0.78);
+  --bg-topbar: rgba(8, 14, 20, 0.78);
+  --bg-card: rgba(11, 18, 26, 0.78);
+  --bg-card-elevated: rgba(15, 25, 36, 0.88);
+  --bg-subtle: rgba(16, 185, 129, 0.065);
+  --bg-hover: rgba(16, 185, 129, 0.12);
+  --bg-active: rgba(16, 185, 129, 0.17);
+
+  --border: rgba(16, 185, 129, 0.19);
+  --border-strong: rgba(52, 211, 153, 0.34);
+  --glass-rim: rgba(52, 211, 153, 0.22);
+  --glass-edge: rgba(16, 185, 129, 0.24);
+
+  --text-primary: #e7f6ef;
+  --text-secondary: #a2cbb9;
+  --text-muted: #6b9687;
+
+  --accent: #34d399;
+  --accent-hover: #10b981;
+  --accent-soft: rgba(16, 185, 129, 0.16);
+  --accent-glow: rgba(16, 185, 129, 0.44);
+  --accent-gradient: linear-gradient(135deg, #059669 0%, #10b981 55%, #06b6d4 100%);
+  --btn-primary-bg: linear-gradient(180deg, #059669 0%, #047857 100%);
+  --btn-primary-bg-hover: linear-gradient(180deg, #10b981 0%, #059669 100%);
+  --btn-primary-border: rgba(52, 211, 153, 0.5);
+
+  --violet: #22d3ee;
+  --violet-soft: rgba(34, 211, 238, 0.14);
+  --cyan: #22d3ee;
+  --cyan-soft: rgba(34, 211, 238, 0.14);
+  --success: #34d399;
+  --success-soft: rgba(52, 211, 153, 0.15);
+  --warning: #fbbf24;
+  --warning-soft: rgba(251, 191, 36, 0.15);
+  --danger: #fb7185;
+  --danger-soft: rgba(251, 113, 133, 0.15);
+
+  --shadow-xs: 0 1px 3px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(52, 211, 153, 0.12);
+  --shadow-sm: 0 6px 24px -6px rgba(0, 0, 0, 0.58),
+    inset 0 1px 0 rgba(52, 211, 153, 0.16);
+  --shadow-md: 0 14px 40px -10px rgba(0, 0, 0, 0.72),
+    0 0 0 1px rgba(16, 185, 129, 0.14),
+    inset 0 1px 0 rgba(52, 211, 153, 0.22);
+  --shadow-lg: 0 24px 60px -12px rgba(0, 0, 0, 0.8),
+    0 0 24px -8px rgba(16, 185, 129, 0.25),
+    inset 0 1px 0 rgba(52, 211, 153, 0.24);
+}
+
+:root[data-style='dev'][data-surface='solid'] {
+  --bg-sidebar: #080d13;
+  --bg-topbar: #090f16;
+  --bg-card: #0c141d;
+  --bg-card-elevated: #111d2a;
+}
+
+:root[data-style='dev'][data-surface='crystal'] {
+  --bg-sidebar: rgba(7, 12, 17, 0.44);
+  --bg-topbar: rgba(8, 14, 20, 0.46);
+  --bg-card: rgba(11, 18, 26, 0.48);
+  --bg-card-elevated: rgba(15, 25, 36, 0.64);
+}
+
+:root[data-style='dev']:not([data-surface='solid']) .main-area {
+  background: linear-gradient(
+    145deg,
+    rgba(6, 11, 16, 0.82) 0%,
+    rgba(7, 14, 20, 0.78) 52%,
+    rgba(5, 12, 17, 0.84) 100%
+  );
+}
+
+:root[data-style='dev'][data-surface='crystal'] .main-area {
+  background: linear-gradient(
+    145deg,
+    rgba(6, 11, 16, 0.56) 0%,
+    rgba(7, 14, 20, 0.52) 52%,
+    rgba(5, 12, 17, 0.58) 100%
+  );
+}
+
+/* Precision Blueprint Engineering Grid + Phosphor HUD Glow */
+:root[data-style='dev'] .app-shell::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    linear-gradient(rgba(16, 185, 129, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(16, 185, 129, 0.055) 1px, transparent 1px),
+    radial-gradient(620px circle at 14% 8%, rgba(16, 185, 129, 0.2), transparent 58%),
+    radial-gradient(560px circle at 88% 16%, rgba(34, 211, 238, 0.14), transparent 55%),
+    radial-gradient(580px circle at 76% 90%, rgba(5, 150, 105, 0.15), transparent 58%);
+  background-size: 28px 28px, 28px 28px, 100% 100%, 100% 100%, 100% 100%;
+}
+
+html.is-mac-vibrancy[data-style='dev']:not([data-surface='solid']) .sidebar {
+  background: rgba(7, 12, 17, 0.58);
+}
+
+html.is-mac-vibrancy[data-style='dev'][data-surface='crystal'] .sidebar {
+  background: rgba(7, 12, 17, 0.36);
+}
+
+/* Monospace Tech Typography on Chrome, Labels, KPIs & Buttons */
+:root[data-style='dev'] .brand-title,
+:root[data-style='dev'] .brand-sub,
+:root[data-style='dev'] .nav-group-label,
+:root[data-style='dev'] .topbar-title,
+:root[data-style='dev'] .card-title,
+:root[data-style='dev'] .badge,
+:root[data-style='dev'] .btn,
+:root[data-style='dev'] .pill-tab,
+:root[data-style='dev'] .kpi-value,
+:root[data-style='dev'] .bento-metric,
+:root[data-style='dev'] .mini-meter-row {
+  font-family: var(--font-tech-mono);
+}
+
+:root[data-style='dev'] .topbar-title::before {
+  content: '>_ ';
+  color: var(--accent);
+  font-weight: 700;
+  opacity: 0.9;
+}
+
+:root[data-style='dev'] .brand-icon {
+  border-radius: 7px;
+  border: 1px solid rgba(52, 211, 153, 0.5);
+  box-shadow: 0 0 16px -2px rgba(16, 185, 129, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+:root[data-style='dev'] .nav-item.active {
+  background: linear-gradient(
+    90deg,
+    rgba(16, 185, 129, 0.2) 0%,
+    rgba(6, 182, 212, 0.06) 100%
+  );
+  border-color: rgba(52, 211, 153, 0.35);
+  box-shadow: 0 0 14px -4px rgba(16, 185, 129, 0.4),
+    inset 0 1px 0 rgba(52, 211, 153, 0.16);
+}
+
+:root[data-style='dev'] .nav-item.active::before {
+  box-shadow: 0 0 10px rgba(52, 211, 153, 0.85);
+}
+
+:root[data-style='dev'] .card,
+:root[data-style='dev'] .hero-strip {
+  border-color: rgba(16, 185, 129, 0.2);
+}
+
+:root[data-style='dev'] .card-interactive:hover,
+:root[data-style='dev'] .media-card:hover {
+  border-color: rgba(52, 211, 153, 0.5);
+  box-shadow: 0 10px 30px -8px rgba(0, 0, 0, 0.65),
+    0 0 18px -6px rgba(16, 185, 129, 0.35);
+}
+
+:root[data-style='dev'] .hero-strip {
+  background: linear-gradient(
+      135deg,
+      rgba(16, 185, 129, 0.14) 0%,
+      rgba(34, 211, 238, 0.06) 52%,
+      rgba(6, 11, 16, 0.2) 100%
+    ),
+    var(--bg-card);
+}
+
+:root[data-style='dev'] .input,
+:root[data-style='dev'] .select,
+:root[data-style='dev'] .textarea {
+  background: rgba(4, 9, 13, 0.66);
+  border-color: rgba(16, 185, 129, 0.24);
+  font-family: var(--font-tech-mono);
+}
+
+:root[data-style='dev'] .input:focus,
+:root[data-style='dev'] .select:focus,
+:root[data-style='dev'] .textarea:focus {
+  border-color: #34d399;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2);
+}
+
+:root[data-style='dev'] .list-table th {
+  font-family: var(--font-tech-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-size: 11px;
+  color: #79b8a1;
+  background: rgba(16, 185, 129, 0.07);
+}
+
+:root[data-style='dev'] .modal-panel,
+:root[data-style='dev'] .toast-item,
+:root[data-style='dev'] .media-inspector-bar,
+:root[data-style='dev'] .folder-drop-card {
+  background: rgba(9, 16, 23, 0.88);
+  border-color: rgba(52, 211, 153, 0.34);
+}
+
+/* Desktop Pet Terminal HUD Adaptation */
+.pet-dev .pet-pill {
+  background: rgba(7, 13, 19, 0.84);
+  border-color: rgba(52, 211, 153, 0.36);
+  border-radius: 12px;
+  font-family: 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, Consolas, monospace;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6), 0 0 18px -6px rgba(16, 185, 129, 0.4),
+    inset 0 1px 0 rgba(52, 211, 153, 0.22);
+  color: #e7f6ef;
+}
+
+.pet-dev .pet-bubble {
+  background: rgba(7, 13, 19, 0.92);
+  border-color: rgba(52, 211, 153, 0.4);
+  color: #a7f3d0;
+  font-family: 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, Consolas, monospace;
+}
+
+.pet-dev .pet-btn {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.32);
+  color: #6ee7b7;
+  font-family: 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, Consolas, monospace;
+}
+
+.pet-dev .pet-btn:hover {
+  background: rgba(16, 185, 129, 0.28);
+  border-color: rgba(52, 211, 153, 0.52);
+}
+
 /* ==================== REDUCED MOTION ==================== */
 @media (prefers-reduced-motion: reduce) {
   *,

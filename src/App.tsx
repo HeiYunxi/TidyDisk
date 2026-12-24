@@ -13,6 +13,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sun,
+  Terminal,
   Trash2,
 } from 'lucide-react';
 import type {
@@ -154,12 +155,24 @@ export function App() {
     return () => mq.removeEventListener('change', handleChange);
   }, []);
 
+  const isDevTheme = settings.theme === 'dev';
   const effectiveTheme: 'light' | 'dark' =
-    settings.theme === 'system' ? (osDark ? 'dark' : 'light') : settings.theme;
+    settings.theme === 'system'
+      ? osDark
+        ? 'dark'
+        : 'light'
+      : settings.theme === 'dev'
+      ? 'dark'
+      : settings.theme;
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', effectiveTheme);
-  }, [effectiveTheme]);
+    if (isDevTheme) {
+      document.documentElement.setAttribute('data-style', 'dev');
+    } else {
+      document.documentElement.removeAttribute('data-style');
+    }
+  }, [effectiveTheme, isDevTheme]);
 
   useEffect(() => {
     const surface = settings.surfaceStyle || 'frosted';
@@ -247,7 +260,16 @@ export function App() {
   };
 
   const toggleTheme = () => {
-    const nextTheme = effectiveTheme === 'dark' ? 'light' : 'dark';
+    const nextTheme =
+      settings.theme === 'light'
+        ? 'dark'
+        : settings.theme === 'dark'
+        ? 'dev'
+        : settings.theme === 'dev'
+        ? 'light'
+        : effectiveTheme === 'dark'
+        ? 'dev'
+        : 'dark';
     void handleSaveSettings({ ...settings, theme: nextTheme });
   };
 
@@ -259,11 +281,13 @@ export function App() {
 
   const currentMeta = TAB_META[activeTab];
   const themeTooltip =
-    settings.theme === 'system'
+    settings.theme === 'dev'
+      ? '当前：极客终端主题（点击切回明亮）'
+      : settings.theme === 'dark'
+      ? '当前：深色主题（点击切换为极客终端）'
+      : settings.theme === 'system'
       ? `当前跟随系统（${effectiveTheme === 'dark' ? '深色' : '浅色'}），点击切换主题`
-      : effectiveTheme === 'dark'
-      ? '切换为浅色主题'
-      : '切换为深色主题';
+      : '当前：明亮主题（点击切换为深色）';
 
   return (
     <div
@@ -351,7 +375,13 @@ export function App() {
               aria-label={themeTooltip}
               onClick={toggleTheme}
             >
-              {effectiveTheme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+              {isDevTheme ? (
+                <Terminal size={16} />
+              ) : effectiveTheme === 'dark' ? (
+                <Sun size={16} />
+              ) : (
+                <Moon size={16} />
+              )}
             </button>
           </div>
         </header>

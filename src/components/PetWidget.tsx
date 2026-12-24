@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { EyeOff, LayoutDashboard, Lock, Search, Trash2 } from 'lucide-react';
-import type { AccentColor, PetSkin, SystemSnapshot } from '../types/electron';
+import type { AccentColor, PetSkin, SystemSnapshot, ThemeMode } from '../types/electron';
 import { formatBytes } from '../utils/format';
 
 type PetMood = 'calm' | 'busy' | 'alert';
@@ -74,7 +74,7 @@ export const PetWidget: React.FC = () => {
   const [hovered, setHovered] = useState(false);
   const [poked, setPoked] = useState(false);
   const [speech, setSpeech] = useState<string | null>(null);
-  const [themeMode, setThemeMode] = useState<'light' | 'dark' | 'system'>('light');
+  const [themeMode, setThemeMode] = useState<ThemeMode>('light');
   const [accentColor, setAccentColor] = useState<AccentColor>('ocean');
   const [osDark, setOsDark] = useState<boolean>(() => {
     try {
@@ -87,7 +87,8 @@ export const PetWidget: React.FC = () => {
   const [locked, setLocked] = useState(false);
   const [petOpacity, setPetOpacity] = useState(1);
 
-  const dark = themeMode === 'system' ? osDark : themeMode === 'dark';
+  const isDevTheme = themeMode === 'dev';
+  const dark = themeMode === 'system' ? osDark : themeMode === 'dark' || isDevTheme;
 
   useEffect(() => {
     const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
@@ -212,9 +213,10 @@ export const PetWidget: React.FC = () => {
   const diskPct = primaryDisk?.usagePercent ?? 0;
   const diskFreeText = primaryDisk ? formatBytes(primaryDisk.free, 0) : '--';
 
+  const effectiveAccent: AccentColor = isDevTheme ? 'emerald' : accentColor;
   const mood = getMood(ramPct, cpuPct, diskPct);
-  const palette = getMoodPalette(mood, accentColor);
-  const accentBtnPalette = ACCENT_CALM[accentColor];
+  const palette = getMoodPalette(mood, effectiveAccent);
+  const accentBtnPalette = ACCENT_CALM[effectiveAccent];
 
   // Liquid Orb geometry
   const orbRadius = 35;
@@ -251,7 +253,7 @@ export const PetWidget: React.FC = () => {
 
   return (
     <div
-      className={`pet-root skin-${skin} ${dark ? 'pet-dark' : ''}`}
+      className={`pet-root skin-${skin} ${dark ? 'pet-dark' : ''} ${isDevTheme ? 'pet-dev' : ''}`}
       style={
         {
           opacity: effectiveOpacity,
