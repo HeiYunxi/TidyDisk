@@ -3,6 +3,7 @@ import {
   Bot,
   CheckCircle2,
   Database,
+  Monitor,
   Moon,
   Palette,
   PlugZap,
@@ -245,6 +246,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             >
               <span className="row" style={{ gap: 5 }}>
                 <Moon size={13} aria-hidden="true" /> 深色
+              </span>
+            </button>
+            <button
+              type="button"
+              className={`pill-tab ${draft.theme === 'system' ? 'active' : ''}`}
+              onClick={() =>
+                void saveImmediate({ ...draft, theme: 'system' }, '已切换为跟随系统主题')
+              }
+            >
+              <span className="row" style={{ gap: 5 }}>
+                <Monitor size={13} aria-hidden="true" /> 跟随系统
               </span>
             </button>
           </div>
