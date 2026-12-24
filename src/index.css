@@ -3459,6 +3459,562 @@ html.pet-mode #root {
   background: rgba(16, 185, 129, 0.16);
 }
 
+/* ==================== APP MANAGER & STARTUP ITEMS ==================== */
+.switch:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.appmgr-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.appmgr-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+}
+
+.appmgr-seg-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.appmgr-count-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.pill-tab.active .appmgr-count-chip {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.appmgr-toolbar-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.appmgr-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 230px;
+}
+
+.appmgr-search-icon {
+  position: absolute;
+  left: 10px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.appmgr-search-input {
+  height: 32px;
+  padding: 0 28px 0 30px;
+  font-size: 12.5px;
+}
+
+.appmgr-search-clear {
+  position: absolute;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.appmgr-search-clear:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.appmgr-sort-select {
+  width: auto;
+  min-width: 96px;
+  height: 32px;
+  padding: 0 10px;
+  font-size: 12.5px;
+}
+
+.appmgr-split {
+  display: grid;
+  grid-template-columns: minmax(320px, 1.05fr) minmax(360px, 1.15fr);
+  gap: 14px;
+  height: calc(100vh - 186px);
+  min-height: 460px;
+}
+
+.appmgr-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.appmgr-pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle);
+  flex-shrink: 0;
+}
+
+.appmgr-pane-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.appmgr-pane-meta strong {
+  color: var(--text-primary);
+  font-weight: 650;
+}
+
+.appmgr-list-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.appmgr-app-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.appmgr-app-row:hover {
+  background: var(--bg-subtle);
+}
+
+.appmgr-app-row.active {
+  background: var(--bg-active);
+  border-color: var(--accent-glow);
+}
+
+.appmgr-app-icon {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.appmgr-app-icon img,
+.appmgr-detail-icon img {
+  display: block;
+  object-fit: contain;
+}
+
+.appmgr-icon-fallback {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--accent-glow);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.appmgr-icon-fallback.lg {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  font-size: 15px;
+}
+
+.appmgr-app-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.appmgr-app-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.appmgr-app-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.appmgr-ver-tag {
+  font-size: 11px;
+  color: var(--text-muted);
+  background: var(--bg-subtle);
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  max-width: 84px;
+  flex-shrink: 0;
+}
+
+.appmgr-app-sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.appmgr-app-metrics {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+  gap: 2px;
+}
+
+.appmgr-app-size {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.appmgr-app-date {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.appmgr-detail-head {
+  padding: 16px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.appmgr-detail-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.appmgr-detail-icon {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.appmgr-detail-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.appmgr-detail-title-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.appmgr-detail-name {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.appmgr-detail-sub {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.appmgr-detail-path {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 1px;
+}
+
+.appmgr-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.appmgr-kpi-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+}
+
+.appmgr-kpi-label {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.appmgr-kpi-val {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.appmgr-detail-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.appmgr-leftover-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle);
+  flex-shrink: 0;
+}
+
+.appmgr-select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.appmgr-select-all input,
+.appmgr-leftover-check input {
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.appmgr-leftover-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.appmgr-leftover-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: var(--radius-xs);
+  border: 1px solid transparent;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.appmgr-leftover-row:hover {
+  background: var(--bg-subtle);
+  border-color: var(--border);
+}
+
+.appmgr-leftover-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.appmgr-leftover-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.appmgr-leftover-name {
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--text-primary);
+}
+
+.appmgr-leftover-path {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.appmgr-leftover-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.appmgr-leftover-size {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  min-width: 62px;
+  text-align: right;
+}
+
+.appmgr-badge-cyan {
+  background: var(--cyan-soft);
+  color: var(--cyan);
+}
+
+.appmgr-empty-box {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 40px 16px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+/* Startup items tab */
+.appmgr-startup-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.appmgr-startup-head {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+}
+
+.appmgr-startup-empty {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  min-height: 220px;
+}
+
+.appmgr-startup-table-wrap {
+  overflow-x: auto;
+}
+
+.appmgr-startup-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  max-width: 260px;
+}
+
+.appmgr-startup-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  max-width: 260px;
+  margin-top: 2px;
+}
+
+.appmgr-startup-path {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  max-width: 340px;
+}
+
+.appmgr-startup-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.appmgr-del-icon-btn:hover:not(:disabled) {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+/* Dev Theme Adaptation for App Manager */
+:root[data-style='dev'] .appmgr-toolbar,
+:root[data-style='dev'] .appmgr-pane,
+:root[data-style='dev'] .appmgr-startup-head,
+:root[data-style='dev'] .appmgr-startup-empty {
+  border-color: rgba(52, 211, 153, 0.24);
+}
+
+:root[data-style='dev'] .appmgr-kpi-val,
+:root[data-style='dev'] .appmgr-app-size,
+:root[data-style='dev'] .appmgr-detail-name {
+  font-family: var(--font-tech-mono);
+}
+
+:root[data-style='dev'] .appmgr-app-row.active {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.42);
+}
+
+@media (max-width: 980px) {
+  .appmgr-split {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+  .appmgr-list-pane {
+    max-height: 360px;
+  }
+  .appmgr-detail-pane {
+    min-height: 420px;
+  }
+}
+
 /* ==================== REDUCED MOTION ==================== */
 @media (prefers-reduced-motion: reduce) {
   *,

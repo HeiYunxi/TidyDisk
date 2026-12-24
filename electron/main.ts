@@ -51,16 +51,24 @@ import { DEFAULT_SETTINGS, SettingsStore } from './core/settingsStore';
 import { DirectoryWatcherService } from './core/watcherService';
 import { getDefaultTerminalPresets, TerminalService } from './core/terminalService';
 import {
+  scanAppLeftovers,
+  scanInstalledApps,
+  scanStartupItems,
+  toggleStartupItem,
+} from './core/appManagerService';
+import {
   AIConnectionTestResult,
   AIProviderConfig,
   AppSettings,
   DeleteMode,
   DnsRecordType,
   FileSearchQuery,
+  InstalledAppInfo,
   MediaScanQuery,
   OrganizePlan,
   OrganizeRuleConfig,
   PetSkin,
+  StartupItem,
   SystemSnapshot,
   WatchOrganizeConfig,
   WatchStatus,
@@ -510,6 +518,7 @@ function updateTrayFromSnapshot(snap: SystemSnapshot): void {
       { label: '网络诊断', click: () => showAndFocusWindow('network') },
       { label: '终端', click: () => showAndFocusWindow('terminal') },
       { label: '扫描可清理文件', click: () => showAndFocusWindow('cleaner') },
+      { label: '应用管理', click: () => showAndFocusWindow('apps') },
       { label: '智能整理文件', click: () => showAndFocusWindow('organizer') },
       { type: 'separator' },
       {
@@ -819,6 +828,19 @@ function registerIpcHandlers(): void {
   });
   ipcMain.handle('cleaner:history', () => cleanupHistoryStore.getSummary());
 
+  ipcMain.handle('apps:list', () =>
+    scanInstalledApps({ windowsGetFileIcon: getWindowsFileIconDataUrl })
+  );
+  ipcMain.handle(
+    'apps:leftovers',
+    (_e, appInfo: Pick<InstalledAppInfo, 'id' | 'name' | 'bundleId' | 'appPath'>) =>
+      scanAppLeftovers(appInfo)
+  );
+  ipcMain.handle('apps:startupList', () => scanStartupItems());
+  ipcMain.handle('apps:startupToggle', (_e, item: StartupItem, enable: boolean) =>
+    toggleStartupItem(item, enable)
+  );
+
   ipcMain.handle('analyzer:scan', (_e, rootPath: string) => analyzeDirectory(rootPath));
   ipcMain.handle('search:files', (_e, query: FileSearchQuery) => searchFiles(query));
   ipcMain.handle('media:scan', (_e, query: MediaScanQuery) => scanMedia(query));
@@ -1126,6 +1148,7 @@ function registerIpcHandlers(): void {
       { label: '网络诊断', click: () => showAndFocusWindow('network') },
       { label: '终端', click: () => showAndFocusWindow('terminal') },
       { label: '去清理垃圾文件', click: () => showAndFocusWindow('cleaner') },
+      { label: '应用管理', click: () => showAndFocusWindow('apps') },
       { label: '空间分析', click: () => showAndFocusWindow('analyzer') },
       { label: '一键智能整理', click: () => showAndFocusWindow('organizer') },
       { type: 'separator' },

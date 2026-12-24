@@ -39,6 +39,16 @@ import {
   resolveAppIconDataUrl,
   resolveMacAppIcnsPath,
 } from '../electron/core/appIconService';
+import {
+  deriveStartupDisplayName,
+  matchAppLeftoverName,
+  parseLaunchAgentPlistJson,
+  parseWindowsRegistryUninstallJson,
+  parseWindowsStartupJson,
+  scanAppLeftovers,
+  scanStartupItems,
+  toggleStartupItem,
+} from '../electron/core/appManagerService';
 import { scanDuplicatesAndEmptyFolders } from '../electron/core/duplicateService';
 import {
   applyOrganizePlan,
@@ -1408,5 +1418,261 @@ describe('app icon service', () => {
       platform: 'darwin',
     });
     expect(viaResolver).toBe(dataUrl);
+  });
+});
+
+describe('App Manager & Startup Service', () => {
+  let tmpDir: string;
+
+  beforeEach(async () => {
+    tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'tidydisk-appmgr-test-'));
+  });
+
+  afterEach(async () => {
+    await fs.promises.rm(tmpDir, { recursive: true, force: true });
+  });
+
+  it('matchAppLeftoverName matches bundleId and appName accurately with zero false positives', () => {
+    // Positive bundleId matches
+    expect(matchAppLeftoverName('com.google.Chrome.plist', 'Google Chrome', 'com.google.Chrome')).toBe(true);
+    expect(matchAppLeftoverName('com.google.Chrome.savedState', 'Google Chrome', 'com.google.Chrome')).toBe(true);
+    expect(matchAppLeftoverName('UBF8T346G9.com.google.Chrome', 'Google Chrome', 'com.google.Chrome')).toBe(true);
+    expect(matchAppLeftoverName('com.tinyspeck.slackmacgap.ShipIt', 'Slack', 'com.tinyspeck.slackmacgap')).toBe(true);
+
+    // Positive app name & compact form matches
+    expect(matchAppLeftoverName('Google Chrome', 'Google Chrome', 'com.google.Chrome')).toBe(true);
+    expect(matchAppLeftoverName('GoogleChrome', 'Google Chrome', 'com.google.Chrome')).toBe(true);
+    expect(matchAppLeftoverName('google-chrome', 'Google Chrome', 'com.google.Chrome')).toBe(true);
+    expect(matchAppLeftoverName('Slack Helper', 'Slack', 'com.tinyspeck.slackmacgap')).toBe(true);
+    expect(matchAppLeftoverName('Notion', 'Notion', 'notion.id')).toBe(true);
+
+    // Negative short or generic tokens
+    expect(matchAppLeftoverName('App', 'App', undefined)).toBe(false);
+    expect(matchAppLeftoverName('Application Support', 'App', undefined)).toBe(false);
+    expect(matchAppLeftoverName('Pro', 'Pro', undefined)).toBe(false);
+    expect(matchAppLeftoverName('Code', 'Code', undefined)).toBe(false);
+    expect(matchAppLeftoverName('Notes', 'Notes', undefined)).toBe(false);
+    expect(matchAppLeftoverName('ChromeDriver', 'Chrome', undefined)).toBe(false);
+    expect(matchAppLeftoverName('.hidden-app', 'Google Chrome', 'com.google.Chrome')).toBe(false);
+
+    // Apple system identifier protection
+    expect(matchAppLeftoverName('com.apple.finder.plist', 'Google Chrome', 'com.google.Chrome')).toBe(false);
+    expect(matchAppLeftoverName('com.apple.Chrome.plist', 'Google Chrome', 'com.google.Chrome')).toBe(false);
+    expect(matchAppLeftoverName('com.apple.mail.plist', 'Mail', undefined)).toBe(false);
+    expect(matchAppLeftoverName('com.apple.Safari.plist', 'Safari', 'com.apple.Safari')).toBe(true);
+    expect(matchAppLeftoverName('com.apple.SafariBookmarksSyncAgent.plist', 'Safari', 'com.apple.Safari')).toBe(false);
+  });
+
+  it('scanAppLeftovers scans fixture library folders and computes sizes accurately', async () => {
+    const supportDir = path.join(tmpDir, 'Application Support');
+    const cachesDir = path.join(tmpDir, 'Caches');
+    const prefsDir = path.join(tmpDir, 'Preferences');
+    await fs.promises.mkdir(path.join(supportDir, 'Acme Studio'), { recursive: true });
+    await fs.promises.mkdir(path.join(supportDir, 'OtherApp'), { recursive: true });
+    await fs.promises.mkdir(path.join(cachesDir, 'com.acme.studio'), { recursive: true });
+    await fs.promises.mkdir(prefsDir, { recursive: true });
+
+    await fs.promises.writeFile(
+      path.join(supportDir, 'Acme Studio', 'data.bin'),
+      Buffer.alloc(4096, 1)
+    );
+    await fs.promises.writeFile(
+      path.join(cachesDir, 'com.acme.studio', 'cache.bin'),
+      Buffer.alloc(8192, 2)
+    );
+    await fs.promises.writeFile(
+      path.join(prefsDir, 'com.acme.studio.plist'),
+      Buffer.alloc(512, 3)
+    );
+    await fs.promises.writeFile(
+      path.join(prefsDir, 'com.apple.finder.plist'),
+      Buffer.alloc(1024, 4)
+    );
+    await fs.promises.writeFile(
+      path.join(supportDir, 'OtherApp', 'keep.bin'),
+      Buffer.alloc(2048, 5)
+    );
+
+    const result = await scanAppLeftovers(
+      {
+        id: '/Applications/Acme Studio.app',
+        name: 'Acme Studio',
+        bundleId: 'com.acme.studio',
+        appPath: '/Applications/Acme Studio.app',
+      },
+      {
+        baseDirs: [
+          { dir: supportDir, category: 'support' },
+          { dir: cachesDir, category: 'cache' },
+          { dir: prefsDir, category: 'preferences' },
+        ],
+      }
+    );
+
+    expect(result.appId).toBe('/Applications/Acme Studio.app');
+    expect(result.leftovers).toHaveLength(3);
+    const names = result.leftovers.map((l) => l.name);
+    expect(names).toContain('Acme Studio');
+    expect(names).toContain('com.acme.studio');
+    expect(names).toContain('com.acme.studio.plist');
+    expect(names).not.toContain('OtherApp');
+    expect(names).not.toContain('com.apple.finder.plist');
+    expect(result.totalLeftoverBytes).toBeGreaterThanOrEqual(4096 + 8192 + 512);
+    // Sorted by sizeBytes descending
+    expect(result.leftovers[0].sizeBytes).toBeGreaterThanOrEqual(result.leftovers[1].sizeBytes);
+    expect(result.leftovers[1].sizeBytes).toBeGreaterThanOrEqual(result.leftovers[2].sizeBytes);
+  });
+
+  it('parseLaunchAgentPlistJson parses enabled, disabled suffix, Disabled flag, and system scope', () => {
+    const enabledItem = parseLaunchAgentPlistJson(
+      {
+        Label: 'com.raycast.macos.launcher',
+        ProgramArguments: ['/Applications/Raycast.app/Contents/MacOS/Raycast', '--background'],
+      },
+      '/Users/tester/Library/LaunchAgents/com.raycast.macos.launcher.plist',
+      'user'
+    );
+    expect(enabledItem).not.toBeNull();
+    expect(enabledItem!.name).toBe('Raycast');
+    expect(enabledItem!.label).toBe('com.raycast.macos.launcher');
+    expect(enabledItem!.programPath).toBe('/Applications/Raycast.app/Contents/MacOS/Raycast');
+    expect(enabledItem!.enabled).toBe(true);
+    expect(enabledItem!.canToggle).toBe(true);
+    expect(enabledItem!.canDelete).toBe(true);
+
+    const disabledSuffixItem = parseLaunchAgentPlistJson(
+      {
+        Label: 'com.docker.helper',
+        Program: '/usr/local/bin/docker-helper',
+      },
+      '/Users/tester/Library/LaunchAgents/com.docker.helper.plist.disabled',
+      'user'
+    );
+    expect(disabledSuffixItem).not.toBeNull();
+    expect(disabledSuffixItem!.enabled).toBe(false);
+    expect(disabledSuffixItem!.name).toBe('docker helper');
+
+    const disabledFlagItem = parseLaunchAgentPlistJson(
+      {
+        Label: 'org.example.sync',
+        Disabled: true,
+      },
+      '/Library/LaunchAgents/org.example.sync.plist',
+      'system'
+    );
+    expect(disabledFlagItem).not.toBeNull();
+    expect(disabledFlagItem!.enabled).toBe(false);
+    expect(disabledFlagItem!.canToggle).toBe(false);
+    expect(disabledFlagItem!.canDelete).toBe(false);
+
+    // Fallback label when plist JSON cannot be parsed
+    const fallbackItem = parseLaunchAgentPlistJson(
+      null,
+      '/Users/tester/Library/LaunchAgents/io.custom.daemon.plist.disabled',
+      'user'
+    );
+    expect(fallbackItem).not.toBeNull();
+    expect(fallbackItem!.label).toBe('io.custom.daemon');
+    expect(fallbackItem!.enabled).toBe(false);
+
+    expect(deriveStartupDisplayName('com.vendor.tool', undefined)).toBe('vendor tool');
+  });
+
+  it('scanStartupItems reads fixture LaunchAgents directories and toggleStartupItem enforces safety guards', async () => {
+    const userDir = path.join(tmpDir, 'UserLaunchAgents');
+    const sysDir = path.join(tmpDir, 'SysLaunchAgents');
+    await fs.promises.mkdir(userDir, { recursive: true });
+    await fs.promises.mkdir(sysDir, { recursive: true });
+
+    await fs.promises.writeFile(
+      path.join(userDir, 'com.example.active.plist'),
+      '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>com.example.active</string><key>Program</key><string>/usr/bin/true</string></dict></plist>'
+    );
+    await fs.promises.writeFile(
+      path.join(userDir, 'com.example.paused.plist.disabled'),
+      '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>com.example.paused</string></dict></plist>'
+    );
+    await fs.promises.writeFile(
+      path.join(sysDir, 'com.vendor.sys.plist'),
+      '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>com.vendor.sys</string></dict></plist>'
+    );
+
+    const items = await scanStartupItems({
+      darwinDirs: [
+        { dir: userDir, scope: 'user' },
+        { dir: sysDir, scope: 'system' },
+      ],
+    });
+
+    expect(items).toHaveLength(3);
+    const active = items.find((i) => i.label === 'com.example.active');
+    const paused = items.find((i) => i.label === 'com.example.paused');
+    const sys = items.find((i) => i.label === 'com.vendor.sys');
+
+    expect(active?.enabled).toBe(true);
+    expect(active?.canToggle).toBe(true);
+    expect(paused?.enabled).toBe(false);
+    expect(sys?.scope).toBe('system');
+    expect(sys?.canToggle).toBe(false);
+
+    // Guard: system scope cannot be toggled
+    const sysToggle = await toggleStartupItem(sys!, false);
+    expect(sysToggle.ok).toBe(false);
+
+    // Guard: path outside real ~/Library/LaunchAgents or Startup folder is rejected
+    const outsideToggle = await toggleStartupItem(active!, false);
+    expect(outsideToggle.ok).toBe(false);
+  });
+
+  it('parseWindowsRegistryUninstallJson and parseWindowsStartupJson parse PowerShell JSON cleanly', () => {
+    const uninstallJson = JSON.stringify([
+      {
+        DisplayName: 'Visual Studio Code',
+        DisplayVersion: '1.96.0',
+        InstallLocation: 'C:\\Users\\Alice\\AppData\\Local\\Programs\\Microsoft VS Code',
+        DisplayIcon: '"C:\\Users\\Alice\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe",0',
+        EstimatedSize: 420000,
+        UninstallString: 'unins000.exe',
+        InstallDate: '20260115',
+        PSChildName: 'VSCode_is1',
+      },
+      {
+        DisplayName: 'TidyDisk',
+        DisplayVersion: '1.12.0',
+        InstallLocation: 'C:\\Users\\Alice\\AppData\\Local\\Programs\\TidyDisk',
+        EstimatedSize: 150000,
+        PSChildName: 'TidyDisk',
+      },
+      {
+        DisplayName: 'Hidden System Component',
+        SystemComponent: 1,
+        PSChildName: 'HiddenSys',
+      },
+    ]);
+
+    const apps = parseWindowsRegistryUninstallJson(uninstallJson);
+    expect(apps).toHaveLength(2);
+    const vscode = apps.find((a) => a.name === 'Visual Studio Code');
+    const tidydisk = apps.find((a) => a.name === 'TidyDisk');
+
+    expect(vscode).toBeDefined();
+    expect(vscode!.sizeBytes).toBe(420000 * 1024);
+    expect(vscode!.version).toBe('1.96.0');
+    expect(vscode!.uninstallCommand).toBe('unins000.exe');
+    expect(vscode!.modifiedAt).toBeGreaterThan(0);
+
+    expect(tidydisk).toBeDefined();
+    expect(tidydisk!.isSystemProtected).toBe(true);
+
+    const startupJson = JSON.stringify({
+      Name: 'OneDrive',
+      Value: '"C:\\Users\\Alice\\AppData\\Local\\Microsoft\\OneDrive\\OneDrive.exe" /background',
+      Enabled: true,
+    });
+    const startupItems = parseWindowsStartupJson(startupJson, 'user');
+    expect(startupItems).toHaveLength(1);
+    expect(startupItems[0].name).toBe('OneDrive');
+    expect(startupItems[0].enabled).toBe(true);
+    expect(startupItems[0].canToggle).toBe(true);
   });
 });
