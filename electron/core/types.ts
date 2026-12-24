@@ -298,6 +298,8 @@ export interface WatchStatus {
 
 export type PetSkin = 'cat' | 'orb' | 'pill';
 
+export type ThemeMode = 'light' | 'dark' | 'system';
+
 export interface AppSettings {
   minimizeToTray: boolean;
   showTrayStats: boolean;
@@ -309,7 +311,7 @@ export interface AppSettings {
   petPosition?: { x: number; y: number };
   autoLaunch: boolean;
   deleteMode: DeleteMode;
-  theme: 'light' | 'dark' | 'system';
+  theme: ThemeMode;
   aiConfig: AIProviderConfig;
   watchConfig: WatchOrganizeConfig;
   whitelistPaths: string[];

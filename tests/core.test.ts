@@ -42,6 +42,7 @@ import { DirectoryWatcherService } from '../electron/core/watcherService';
 import {
   clampPetOpacity,
   DEFAULT_SETTINGS,
+  normalizeTheme,
   PET_OPACITY_MAX,
   PET_OPACITY_MIN,
   SettingsStore,
@@ -818,6 +819,34 @@ describe('settings store pet opacity & snap-to-edge defaults/clamping', () => {
     const reloadedHigh = await store.load();
     expect(reloadedHigh.petOpacity).toBe(1);
     expect(reloadedHigh.petSnapToEdge).toBe(true);
+  });
+
+  it('persists light, dark, and system themes and normalizes invalid theme values', async () => {
+    expect(normalizeTheme('light')).toBe('light');
+    expect(normalizeTheme('dark')).toBe('dark');
+    expect(normalizeTheme('system')).toBe('system');
+    expect(normalizeTheme('midnight')).toBe(DEFAULT_SETTINGS.theme);
+    expect(normalizeTheme(null)).toBe(DEFAULT_SETTINGS.theme);
+
+    const store = new SettingsStore(tempRoot);
+    const initial = await store.load();
+    expect(initial.theme).toBe('light');
+
+    for (const mode of ['system', 'dark', 'light'] as const) {
+      const saved = await store.save({ ...initial, theme: mode });
+      expect(saved.theme).toBe(mode);
+      const reloaded = await store.load();
+      expect(reloaded.theme).toBe(mode);
+    }
+
+    // Corrupted theme value on disk should normalize cleanly back to default
+    await fs.promises.writeFile(
+      path.join(tempRoot, 'settings.json'),
+      JSON.stringify({ theme: 'neon-pink' }),
+      'utf-8'
+    );
+    const recovered = await store.load();
+    expect(recovered.theme).toBe(DEFAULT_SETTINGS.theme);
   });
 });
 
