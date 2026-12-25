@@ -38,6 +38,7 @@ import { useToast } from './ToastProvider';
 
 interface NetworkViewProps {
   isActive: boolean;
+  onOpenInTerminal?: (cwd?: string, command?: string, runImmediately?: boolean) => void;
 }
 
 type SubTab = 'overview' | 'connections' | 'tools';
@@ -140,8 +141,9 @@ function cleanIpcError(err: unknown): string {
   return raw.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i, '').trim();
 }
 
-export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
+export const NetworkView: React.FC<NetworkViewProps> = ({ isActive, onOpenInTerminal }) => {
   const toast = useToast();
+  const isWin = window.tidyApi?.platform === 'win32';
   const [subTab, setSubTab] = useState<SubTab>('overview');
   const [copiedText, setCopiedText] = useState<string | null>(null);
 
@@ -1312,7 +1314,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                     <th>本地地址:端口</th>
                     <th>远程地址:端口</th>
                     <th style={{ width: 132 }}>状态</th>
-                    <th style={{ width: 116, textAlign: 'right' }}>操作</th>
+                    <th style={{ width: 152, textAlign: 'right' }}>操作</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1406,38 +1408,59 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ isActive }) => {
                           </span>
                         </td>
                         <td style={{ textAlign: 'right' }}>
-                          {canKill ? (
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-ghost"
-                              style={{ color: 'var(--danger)' }}
-                              title="结束该进程以释放占用端口"
-                              onClick={() =>
-                                setPendingKill({
-                                  pid: conn.pid!,
-                                  processName: conn.processName,
-                                  localPort: conn.localPort,
-                                  protocol: conn.protocol,
-                                })
-                              }
-                            >
-                              <XCircle size={13} aria-hidden="true" />
-                              释放端口
-                            </button>
-                          ) : (
-                            <span
-                              className="row muted"
-                              style={{
-                                fontSize: 11.5,
-                                justifyContent: 'flex-end',
-                                gap: 4,
-                              }}
-                              title="受保护的系统关键进程，不允许直接结束"
-                            >
-                              <Lock size={12} aria-hidden="true" />
-                              受保护
-                            </span>
-                          )}
+                          <div className="row" style={{ justifyContent: 'flex-end', gap: 4 }}>
+                            {onOpenInTerminal && conn.localPort > 0 && (
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-icon"
+                                title="在终端中排查端口"
+                                aria-label={`在终端中排查端口 ${conn.localPort}`}
+                                onClick={() =>
+                                  onOpenInTerminal(
+                                    undefined,
+                                    isWin
+                                      ? `netstat -ano | findstr :${conn.localPort}`
+                                      : `lsof -nP -i:${conn.localPort}`,
+                                    true
+                                  )
+                                }
+                              >
+                                <Terminal size={13} aria-hidden="true" />
+                              </button>
+                            )}
+                            {canKill ? (
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-ghost"
+                                style={{ color: 'var(--danger)' }}
+                                title="结束该进程以释放占用端口"
+                                onClick={() =>
+                                  setPendingKill({
+                                    pid: conn.pid!,
+                                    processName: conn.processName,
+                                    localPort: conn.localPort,
+                                    protocol: conn.protocol,
+                                  })
+                                }
+                              >
+                                <XCircle size={13} aria-hidden="true" />
+                                释放端口
+                              </button>
+                            ) : (
+                              <span
+                                className="row muted"
+                                style={{
+                                  fontSize: 11.5,
+                                  justifyContent: 'flex-end',
+                                  gap: 4,
+                                }}
+                                title="受保护的系统关键进程，不允许直接结束"
+                              >
+                                <Lock size={12} aria-hidden="true" />
+                                受保护
+                              </span>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );

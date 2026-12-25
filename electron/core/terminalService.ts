@@ -5,6 +5,7 @@ import path from 'path';
 import { StringDecoder } from 'string_decoder';
 import {
   TerminalCommandPreset,
+  TerminalCompleteResult,
   TerminalExitEvent,
   TerminalOutputEvent,
   TerminalSessionInfo,
@@ -342,6 +343,314 @@ function stripOneLeadingNewline(text: string): string {
   return text;
 }
 
+const MAX_COMPLETION_MATCHES = 30;
+
+interface ExtractedShellToken {
+  prefix: string;
+  rawToken: string;
+  value: string;
+  quoteChar: '"' | "'" | null;
+}
+
+function extractLastShellToken(
+  input: string,
+  platform: NodeJS.Platform
+): ExtractedShellToken {
+  let inSingle = false;
+  let inDouble = false;
+  let escaped = false;
+  let inToken = false;
+  let tokenStart = input.length;
+  let quoteChar: '"' | "'" | null = null;
+  let value = '';
+
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+
+    if (escaped) {
+      if (!inToken) {
+        inToken = true;
+        tokenStart = i - 1;
+        quoteChar = null;
+        value = '';
+      }
+      value += ch;
+      escaped = false;
+      continue;
+    }
+
+    if (inSingle) {
+      if (ch === "'") {
+        inSingle = false;
+      } else {
+        value += ch;
+      }
+      continue;
+    }
+
+    if (inDouble) {
+      if (ch === '"') {
+        inDouble = false;
+      } else if (ch === '\\' && platform !== 'win32' && i + 1 < input.length) {
+        const next = input[i + 1];
+        if (next === '"' || next === '\\' || next === '$' || next === '`') {
+          value += next;
+          i++;
+        } else {
+          value += ch;
+        }
+      } else {
+        value += ch;
+      }
+      continue;
+    }
+
+    if (/\s/.test(ch) || ch === ';' || ch === '|' || ch === '&') {
+      inToken = false;
+      tokenStart = i + 1;
+      quoteChar = null;
+      value = '';
+      continue;
+    }
+
+    if (!inToken) {
+      inToken = true;
+      tokenStart = i;
+      quoteChar = null;
+      value = '';
+    }
+
+    if (ch === '\\' && platform !== 'win32') {
+      escaped = true;
+      continue;
+    }
+
+    if (ch === "'") {
+      inSingle = true;
+      if (value.length === 0 && quoteChar === null) {
+        quoteChar = "'";
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inDouble = true;
+      if (value.length === 0 && quoteChar === null) {
+        quoteChar = '"';
+      }
+      continue;
+    }
+
+    value += ch;
+  }
+
+  if (!inToken) {
+    return {
+      prefix: input,
+      rawToken: '',
+      value: '',
+      quoteChar: null,
+    };
+  }
+
+  return {
+    prefix: input.slice(0, tokenStart),
+    rawToken: input.slice(tokenStart),
+    value,
+    quoteChar,
+  };
+}
+
+function formatCompletedToken(
+  tokenPath: string,
+  quoteChar: '"' | "'" | null,
+  platform: NodeJS.Platform
+): string {
+  const needsQuotes = /\s/.test(tokenPath) || quoteChar !== null;
+  if (!needsQuotes) {
+    return tokenPath;
+  }
+  const q = quoteChar || '"';
+  if (q === "'" && !tokenPath.includes("'")) {
+    return `'${tokenPath}'`;
+  }
+  const escaped = platform === 'win32' ? tokenPath : tokenPath.replace(/"/g, '\\"');
+  return `"${escaped}"`;
+}
+
+function computeLongestCommonPrefix(
+  names: string[],
+  partialName: string,
+  caseInsensitive: boolean
+): string {
+  if (names.length === 0) return '';
+  if (names.length === 1) return names[0];
+
+  const first = names[0];
+  let prefix = '';
+
+  for (let i = 0; i < first.length; i++) {
+    const ch = first[i];
+    const cmpCh = caseInsensitive ? ch.toLowerCase() : ch;
+    let allMatch = true;
+    let exactCaseMatch = true;
+
+    for (let j = 1; j < names.length; j++) {
+      const other = names[j];
+      if (i >= other.length) {
+        allMatch = false;
+        break;
+      }
+      const otherCh = other[i];
+      if ((caseInsensitive ? otherCh.toLowerCase() : otherCh) !== cmpCh) {
+        allMatch = false;
+        break;
+      }
+      if (otherCh !== ch) {
+        exactCaseMatch = false;
+      }
+    }
+
+    if (!allMatch) break;
+    if (exactCaseMatch) {
+      prefix += ch;
+    } else if (i < partialName.length) {
+      prefix += partialName[i];
+    } else {
+      prefix += ch;
+    }
+  }
+
+  return prefix;
+}
+
+export async function completePathInDir(
+  cwd: string,
+  input: string,
+  platform: NodeJS.Platform = process.platform
+): Promise<TerminalCompleteResult> {
+  const sep = platform === 'win32' ? '\\' : '/';
+  const token = extractLastShellToken(input, platform);
+
+  if (token.value === '~') {
+    const completedToken = `~${sep}`;
+    return {
+      completedInput: `${token.prefix}${completedToken}`,
+      matches: [{ name: '~', isDirectory: true }],
+      replacedPrefix: token.rawToken,
+    };
+  }
+
+  const lastSlash = token.value.lastIndexOf('/');
+  const lastBackslash = token.value.lastIndexOf('\\');
+  const lastSepIdx = Math.max(lastSlash, lastBackslash);
+
+  let displayDirPrefix = '';
+  let partialName = token.value;
+  let searchDir = cwd;
+
+  if (lastSepIdx !== -1) {
+    displayDirPrefix = token.value.slice(0, lastSepIdx + 1);
+    partialName = token.value.slice(lastSepIdx + 1);
+
+    const fsDirPart =
+      platform === 'win32' && process.platform !== 'win32'
+        ? displayDirPrefix.replace(/\\/g, '/')
+        : displayDirPrefix;
+
+    if (fsDirPart.startsWith('~/') || fsDirPart.startsWith('~\\')) {
+      searchDir = path.join(os.homedir(), fsDirPart.slice(2));
+    } else if (
+      fsDirPart.startsWith('/') ||
+      /^[a-zA-Z]:[\\/]/.test(fsDirPart) ||
+      fsDirPart.startsWith('\\\\')
+    ) {
+      searchDir = path.resolve(fsDirPart);
+    } else {
+      searchDir = path.resolve(cwd, fsDirPart);
+    }
+  }
+
+  let dirents: fs.Dirent[];
+  try {
+    dirents = await fs.promises.readdir(searchDir, { withFileTypes: true });
+  } catch {
+    return {
+      completedInput: input,
+      matches: [],
+      replacedPrefix: token.rawToken,
+    };
+  }
+
+  const caseInsensitive = platform === 'darwin' || platform === 'win32';
+  const includeHidden = partialName.startsWith('.');
+  const targetPrefix = caseInsensitive ? partialName.toLowerCase() : partialName;
+
+  const matched: Array<{ name: string; isDirectory: boolean }> = [];
+  for (const dirent of dirents) {
+    const name = dirent.name;
+    if (!includeHidden && name.startsWith('.')) continue;
+    const compareName = caseInsensitive ? name.toLowerCase() : name;
+    if (!compareName.startsWith(targetPrefix)) continue;
+
+    let isDirectory = dirent.isDirectory();
+    if (!isDirectory && dirent.isSymbolicLink()) {
+      try {
+        const stat = await fs.promises.stat(path.join(searchDir, name));
+        isDirectory = stat.isDirectory();
+      } catch {
+        isDirectory = false;
+      }
+    }
+    matched.push({ name, isDirectory });
+  }
+
+  matched.sort((a, b) => {
+    if (a.isDirectory !== b.isDirectory) {
+      return a.isDirectory ? -1 : 1;
+    }
+    return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+  });
+
+  if (matched.length === 0) {
+    return {
+      completedInput: input,
+      matches: [],
+      replacedPrefix: token.rawToken,
+    };
+  }
+
+  if (matched.length === 1) {
+    const single = matched[0];
+    const completedPath = `${displayDirPrefix}${single.name}${single.isDirectory ? sep : ''}`;
+    const formatted = formatCompletedToken(completedPath, token.quoteChar, platform);
+    return {
+      completedInput: `${token.prefix}${formatted}`,
+      matches: matched,
+      replacedPrefix: token.rawToken,
+    };
+  }
+
+  const lcp = computeLongestCommonPrefix(
+    matched.map((m) => m.name),
+    partialName,
+    caseInsensitive
+  );
+
+  let completedInput = input;
+  if (lcp.length > partialName.length || (lcp.length > 0 && lcp !== partialName)) {
+    const completedPath = `${displayDirPrefix}${lcp}`;
+    const formatted = formatCompletedToken(completedPath, token.quoteChar, platform);
+    completedInput = `${token.prefix}${formatted}`;
+  }
+
+  return {
+    completedInput,
+    matches: matched.slice(0, MAX_COMPLETION_MATCHES),
+    replacedPrefix: token.rawToken,
+  };
+}
+
 export class TerminalService {
   private readonly sessions = new Map<string, InternalSession>();
   private readonly callbacks: TerminalServiceCallbacks;
@@ -417,6 +726,18 @@ export class TerminalService {
     session.prevCwd = session.cwd;
     session.cwd = candidate;
     return this.toPublicInfo(session);
+  }
+
+  async completePath(sessionId: string, input: string): Promise<TerminalCompleteResult> {
+    const session = this.sessions.get(sessionId);
+    if (!session) {
+      return {
+        completedInput: input,
+        matches: [],
+        replacedPrefix: '',
+      };
+    }
+    return completePathInDir(session.cwd, input);
   }
 
   runCommand(sessionId: string, rawCommand: string): TerminalRunResult {

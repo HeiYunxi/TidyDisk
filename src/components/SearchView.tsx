@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Search,
   SlidersHorizontal,
+  Terminal,
   Trash2,
   X,
   Zap,
@@ -37,6 +38,7 @@ interface SearchViewProps {
   quickDirs: QuickDirectory[];
   deleteMode: DeleteMode;
   onCleaned: () => void;
+  onOpenInTerminal?: (cwd?: string, command?: string, runImmediately?: boolean) => void;
 }
 
 const CATEGORY_OPTIONS: Array<{ value: SearchCategoryFilter; label: string }> = [
@@ -56,6 +58,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
   quickDirs,
   deleteMode,
   onCleaned,
+  onOpenInTerminal,
 }) => {
   const toast = useToast();
   const defaultRoot =
@@ -629,7 +632,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                     <th>文件 / 目录名称与位置</th>
                     <th style={{ width: 102, textAlign: 'right' }}>大小</th>
                     <th style={{ width: 148 }}>修改时间</th>
-                    <th style={{ width: 180, textAlign: 'right' }}>快捷操作</th>
+                    <th style={{ width: 212, textAlign: 'right' }}>快捷操作</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -729,6 +732,19 @@ export const SearchView: React.FC<SearchViewProps> = ({
                           >
                             <FolderOpen size={14} aria-hidden="true" />
                           </button>
+                          {onOpenInTerminal && (
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-icon"
+                              aria-label={`在终端中打开 ${item.name} 所在目录`}
+                              title="在终端中打开所在目录"
+                              onClick={() =>
+                                onOpenInTerminal(item.isDirectory ? item.path : item.parentDir)
+                              }
+                            >
+                              <Terminal size={14} aria-hidden="true" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="btn btn-ghost btn-icon"
@@ -798,6 +814,19 @@ export const SearchView: React.FC<SearchViewProps> = ({
                     >
                       <FolderOpen size={13} aria-hidden="true" />
                     </button>
+                    {onOpenInTerminal && (
+                      <button
+                        type="button"
+                        className="media-card-action-btn"
+                        aria-label={`在终端中打开 ${item.name} 所在目录`}
+                        title="在终端中打开所在目录"
+                        onClick={() =>
+                          onOpenInTerminal(item.isDirectory ? item.path : item.parentDir)
+                        }
+                      >
+                        <Terminal size={13} aria-hidden="true" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="media-card-action-btn danger"

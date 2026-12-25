@@ -77,6 +77,7 @@ import {
   validateHostInput,
 } from '../electron/core/networkService';
 import {
+  completePathInDir,
   getDefaultTerminalPresets,
   parseStandaloneCd,
   TerminalService,
@@ -1317,6 +1318,119 @@ describe('embedded terminal service, ANSI parser & presets', () => {
     const reloaded = await store.load();
     expect(reloaded.customTerminalCommands).toHaveLength(1);
     expect(reloaded.customTerminalCommands?.[0].command).toBe('node -v');
+  });
+
+  it('completes single file, single directory (macOS/Windows sep), and spaces with quoting', async () => {
+    await fs.promises.mkdir(path.join(tempRoot, 'Projects'), { recursive: true });
+    await fs.promises.mkdir(path.join(tempRoot, 'My Folder'), { recursive: true });
+    await fs.promises.writeFile(path.join(tempRoot, 'README.md'), '# hello');
+    await fs.promises.writeFile(path.join(tempRoot, 'notes with spaces.txt'), 'hi');
+
+    // Single file match (case-insensitive on darwin & win32)
+    const fileRes = await completePathInDir(tempRoot, 'cat rea', 'darwin');
+    expect(fileRes.completedInput).toBe('cat README.md');
+    expect(fileRes.matches).toEqual([{ name: 'README.md', isDirectory: false }]);
+    expect(fileRes.replacedPrefix).toBe('rea');
+
+    // Single directory match appends '/' on darwin and '\' on win32
+    const dirMac = await completePathInDir(tempRoot, 'cd proj', 'darwin');
+    expect(dirMac.completedInput).toBe('cd Projects/');
+    expect(dirMac.matches).toEqual([{ name: 'Projects', isDirectory: true }]);
+
+    const dirWin = await completePathInDir(tempRoot, 'cd proj', 'win32');
+    expect(dirWin.completedInput).toBe('cd Projects\\');
+    expect(dirWin.matches).toEqual([{ name: 'Projects', isDirectory: true }]);
+
+    // Spaces in directory/file names are automatically quoted
+    const spacedDir = await completePathInDir(tempRoot, 'cd my', 'darwin');
+    expect(spacedDir.completedInput).toBe('cd "My Folder/"');
+    expect(spacedDir.matches).toEqual([{ name: 'My Folder', isDirectory: true }]);
+
+    const spacedFile = await completePathInDir(tempRoot, 'cat "notes w', 'darwin');
+    expect(spacedFile.completedInput).toBe('cat "notes with spaces.txt"');
+    expect(spacedFile.matches).toEqual([{ name: 'notes with spaces.txt', isDirectory: false }]);
+
+    // Tilde completion
+    const tildeMac = await completePathInDir(tempRoot, 'cd ~', 'darwin');
+    expect(tildeMac.completedInput).toBe('cd ~/');
+    expect(tildeMac.matches).toEqual([{ name: '~', isDirectory: true }]);
+
+    const tildeWin = await completePathInDir(tempRoot, 'cd ~', 'win32');
+    expect(tildeWin.completedInput).toBe('cd ~\\');
+  });
+
+  it('computes longest common prefix for multiple matches, filters dotfiles, sorts dirs first, caps at 30, and handles missing dirs gracefully', async () => {
+    await fs.promises.mkdir(path.join(tempRoot, 'report-dir'), { recursive: true });
+    await fs.promises.writeFile(path.join(tempRoot, 'report-2026.pdf'), 'pdf');
+    await fs.promises.writeFile(path.join(tempRoot, 'report-2025.txt'), 'txt');
+    await fs.promises.writeFile(path.join(tempRoot, 'notes.txt'), 'notes');
+    await fs.promises.writeFile(path.join(tempRoot, '.env'), 'SECRET=1');
+    await fs.promises.writeFile(path.join(tempRoot, '.eslintrc'), '{}');
+
+    // Multiple matches compute LCP ('report-') and sort directories before files
+    const multi = await completePathInDir(tempRoot, 'ls rep', 'darwin');
+    expect(multi.completedInput).toBe('ls report-');
+    expect(multi.replacedPrefix).toBe('rep');
+    expect(multi.matches.map((m) => m.name)).toEqual([
+      'report-dir',
+      'report-2025.txt',
+      'report-2026.pdf',
+    ]);
+    expect(multi.matches[0].isDirectory).toBe(true);
+
+    // Trailing space lists non-hidden entries only (dotfiles skipped), directories first
+    const emptyToken = await completePathInDir(tempRoot, 'ls ', 'darwin');
+    expect(emptyToken.completedInput).toBe('ls ');
+    expect(emptyToken.matches.some((m) => m.name.startsWith('.'))).toBe(false);
+    expect(emptyToken.matches.length).toBe(4);
+    expect(emptyToken.matches[0]).toEqual({ name: 'report-dir', isDirectory: true });
+
+    // Explicit dot prefix includes dotfiles
+    const hiddenRes = await completePathInDir(tempRoot, 'cat .e', 'darwin');
+    expect(hiddenRes.completedInput).toBe('cat .e');
+    expect(hiddenRes.matches.map((m) => m.name)).toEqual(['.env', '.eslintrc']);
+
+    const singleHidden = await completePathInDir(tempRoot, 'cat .en', 'darwin');
+    expect(singleHidden.completedInput).toBe('cat .env');
+    expect(singleHidden.matches).toEqual([{ name: '.env', isDirectory: false }]);
+
+    // Non-existent path returns graceful empty result without throwing
+    const missing = await completePathInDir(tempRoot, 'ls does-not-exist/abc', 'darwin');
+    expect(missing).toEqual({
+      completedInput: 'ls does-not-exist/abc',
+      matches: [],
+      replacedPrefix: 'does-not-exist/abc',
+    });
+
+    // Cap returned matches at 30 items
+    const manyDir = path.join(tempRoot, 'many');
+    await fs.promises.mkdir(manyDir, { recursive: true });
+    for (let i = 0; i < 36; i++) {
+      await fs.promises.writeFile(
+        path.join(manyDir, `item-${String(i).padStart(2, '0')}.txt`),
+        'x'
+      );
+    }
+    const capped = await completePathInDir(manyDir, 'cat item', 'darwin');
+    expect(capped.completedInput).toBe('cat item-');
+    expect(capped.matches).toHaveLength(30);
+
+    // TerminalService.completePath delegates using active session cwd and handles unknown session
+    const service = new TerminalService();
+    try {
+      const sess = service.createSession(tempRoot);
+      const viaService = await service.completePath(sess.sessionId, 'cat .en');
+      expect(viaService.completedInput).toBe('cat .env');
+
+      const unknownSess = await service.completePath('missing-id', 'ls foo');
+      expect(unknownSess).toEqual({
+        completedInput: 'ls foo',
+        matches: [],
+        replacedPrefix: '',
+      });
+    } finally {
+      service.killAll();
+    }
   });
 });
 
