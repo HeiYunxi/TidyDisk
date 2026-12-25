@@ -35,6 +35,7 @@ import type {
   SystemSnapshot,
   TcpProbeResult,
   TerminalCommandPreset,
+  TerminalCompleteResult,
   TerminalExitEvent,
   TerminalOutputEvent,
   TerminalSessionInfo,
@@ -65,6 +66,7 @@ export interface TidyApi {
   terminalStdin: (sessionId: string, data: string) => Promise<boolean>;
   terminalInterrupt: (sessionId: string) => Promise<boolean>;
   terminalClose: (sessionId: string) => Promise<void>;
+  completeTerminalInput: (sessionId: string, input: string) => Promise<TerminalCompleteResult>;
   terminalGetPresets: () => Promise<TerminalCommandPreset[]>;
   getQuickDirectories: () => Promise<QuickDirectory[]>;
   scanCleanable: () => Promise<CleanScanSummary>;
@@ -135,6 +137,8 @@ const tidyApi: TidyApi = {
   terminalStdin: (sessionId, data) => ipcRenderer.invoke('terminal:stdin', sessionId, data),
   terminalInterrupt: (sessionId) => ipcRenderer.invoke('terminal:interrupt', sessionId),
   terminalClose: (sessionId) => ipcRenderer.invoke('terminal:close', sessionId),
+  completeTerminalInput: (sessionId, input) =>
+    ipcRenderer.invoke('terminal:complete', sessionId, input),
   terminalGetPresets: () => ipcRenderer.invoke('terminal:presets'),
   getQuickDirectories: () => ipcRenderer.invoke('system:quickDirs'),
   scanCleanable: () => ipcRenderer.invoke('cleaner:scan'),

@@ -12,6 +12,7 @@ import {
   LayoutList,
   PieChart,
   RefreshCw,
+  Terminal,
   Trash2,
 } from 'lucide-react';
 import type {
@@ -39,6 +40,7 @@ interface AnalyzerViewProps {
   quickDirs: QuickDirectory[];
   deleteMode: DeleteMode;
   onCleaned: () => void;
+  onOpenInTerminal?: (cwd?: string, command?: string, runImmediately?: boolean) => void;
 }
 
 export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
@@ -46,6 +48,7 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
   quickDirs,
   deleteMode,
   onCleaned,
+  onOpenInTerminal,
 }) => {
   const toast = useToast();
   const [targetPath, setTargetPath] = useState(initialPath || '');
@@ -170,10 +173,24 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
         })}
       </div>
       {currentNode && (
-        <span className="muted" style={{ fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>
-          当前层合计 <strong style={{ color: 'var(--text-primary)' }}>{formatBytes(currentNode.size)}</strong> ·{' '}
-          {(currentNode.children || []).length} 项
-        </span>
+        <div className="row" style={{ gap: 8 }}>
+          <span className="muted" style={{ fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>
+            当前层合计 <strong style={{ color: 'var(--text-primary)' }}>{formatBytes(currentNode.size)}</strong> ·{' '}
+            {(currentNode.children || []).length} 项
+          </span>
+          {onOpenInTerminal && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              title="在终端中打开当前目录"
+              aria-label="在终端中打开当前目录"
+              onClick={() => onOpenInTerminal(currentNode.path)}
+            >
+              <Terminal size={13} aria-hidden="true" />
+              <span>终端</span>
+            </button>
+          )}
+        </div>
       )}
     </div>
   );
@@ -224,6 +241,19 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
             <FolderSearch size={15} aria-hidden="true" />
             浏览目录
           </button>
+          {onOpenInTerminal && (
+            <button
+              type="button"
+              className="btn btn-icon"
+              style={{ height: 38, width: 38 }}
+              disabled={!targetPath}
+              title="在终端中打开"
+              aria-label="在终端中打开"
+              onClick={() => onOpenInTerminal(targetPath)}
+            >
+              <Terminal size={15} aria-hidden="true" />
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-primary"
@@ -528,7 +558,7 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
                         <th style={{ width: 240 }}>占比可视化</th>
                         <th style={{ width: 108, textAlign: 'right' }}>大小</th>
                         <th style={{ width: 92, textAlign: 'right' }}>项目数</th>
-                        <th style={{ width: 122, textAlign: 'right' }}>操作</th>
+                        <th style={{ width: 148, textAlign: 'right' }}>操作</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -626,6 +656,17 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
                                     <Eye size={14} color="var(--accent)" aria-hidden="true" />
                                   </button>
                                 )}
+                                {child.isDirectory && onOpenInTerminal && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-ghost btn-icon"
+                                    aria-label={`在终端中打开 ${child.name}`}
+                                    title="在终端中打开"
+                                    onClick={() => onOpenInTerminal(child.path)}
+                                  >
+                                    <Terminal size={14} aria-hidden="true" />
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   className="btn btn-ghost btn-icon"
@@ -697,6 +738,17 @@ export const AnalyzerView: React.FC<AnalyzerViewProps> = ({
                           className="media-card-actions"
                           onClick={(e) => e.stopPropagation()}
                         >
+                          {child.isDirectory && onOpenInTerminal && (
+                            <button
+                              type="button"
+                              className="media-card-action-btn"
+                              aria-label={`在终端中打开 ${child.name}`}
+                              title="在终端中打开"
+                              onClick={() => onOpenInTerminal(child.path)}
+                            >
+                              <Terminal size={13} aria-hidden="true" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="media-card-action-btn"

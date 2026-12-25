@@ -797,6 +797,9 @@ function registerIpcHandlers(): void {
   ipcMain.handle('terminal:close', (_e, sessionId: string) => {
     terminalService.closeSession(sessionId);
   });
+  ipcMain.handle('terminal:complete', (_e, sessionId: string, input: string) =>
+    terminalService.completePath(sessionId, input)
+  );
   ipcMain.handle('terminal:presets', () => getDefaultTerminalPresets());
 
   ipcMain.handle('system:quickDirs', () => getQuickDirectories());

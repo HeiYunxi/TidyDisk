@@ -7,6 +7,7 @@ import {
   RefreshCw,
   Search,
   Sparkles,
+  Terminal,
   Trash2,
   X,
 } from 'lucide-react';
@@ -25,6 +26,7 @@ import { useToast } from './ToastProvider';
 interface AppManagerViewProps {
   deleteMode: DeleteMode;
   onCleaned: () => void;
+  onOpenInTerminal?: (cwd?: string, command?: string, runImmediately?: boolean) => void;
 }
 
 type SubTab = 'apps' | 'startup';
@@ -76,7 +78,11 @@ function isFileBackedPath(targetPath: string): boolean {
   return !upper.startsWith('HKCU\\') && !upper.startsWith('HKLM\\');
 }
 
-export const AppManagerView: React.FC<AppManagerViewProps> = ({ deleteMode, onCleaned }) => {
+export const AppManagerView: React.FC<AppManagerViewProps> = ({
+  deleteMode,
+  onCleaned,
+  onOpenInTerminal,
+}) => {
   const toast = useToast();
 
   const [subTab, setSubTab] = useState<SubTab>('apps');
@@ -637,6 +643,19 @@ export const AppManagerView: React.FC<AppManagerViewProps> = ({ deleteMode, onCl
                       <FolderOpen size={14} />
                       <span>定位文件</span>
                     </button>
+
+                    {onOpenInTerminal && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        disabled={!selectedApp.appPath}
+                        title="在内置终端中打开所在目录"
+                        onClick={() => onOpenInTerminal(selectedApp.appPath)}
+                      >
+                        <Terminal size={14} />
+                        <span>终端</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 

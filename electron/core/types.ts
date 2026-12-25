@@ -600,6 +600,12 @@ export interface TerminalExitEvent {
   durationMs: number;
 }
 
+export interface TerminalCompleteResult {
+  completedInput: string;
+  matches: Array<{ name: string; isDirectory: boolean }>;
+  replacedPrefix: string;
+}
+
 export type AppLeftoverCategory =
   | 'support'
   | 'cache'

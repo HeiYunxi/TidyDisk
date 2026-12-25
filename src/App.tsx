@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AppWindow,
@@ -33,7 +33,7 @@ import { AnalyzerView } from './components/AnalyzerView';
 import { DuplicatesView } from './components/DuplicatesView';
 import { OrganizerView } from './components/OrganizerView';
 import { NetworkView } from './components/NetworkView';
-import { TerminalView } from './components/TerminalView';
+import { TerminalLaunchRequest, TerminalView } from './components/TerminalView';
 import { SettingsView } from './components/SettingsView';
 
 interface TabMeta {
@@ -133,6 +133,9 @@ export function App() {
   const [quickDirs, setQuickDirs] = useState<QuickDirectory[]>([]);
   const [settings, setSettings] = useState<AppSettings>(FALLBACK_SETTINGS);
   const [analyzerTarget, setAnalyzerTarget] = useState<string>('');
+  const [terminalLaunchRequest, setTerminalLaunchRequest] =
+    useState<TerminalLaunchRequest | null>(null);
+  const terminalReqSeqRef = useRef<number>(0);
   const [osDark, setOsDark] = useState<boolean>(() => {
     try {
       return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
@@ -280,6 +283,24 @@ export function App() {
     selectTab('analyzer');
   };
 
+  const handleOpenInTerminal = useCallback(
+    (cwd?: string, command?: string, runImmediately?: boolean) => {
+      const nextId = ++terminalReqSeqRef.current;
+      setTerminalLaunchRequest({
+        id: nextId,
+        cwd,
+        command,
+        runImmediately,
+      });
+      selectTab('terminal');
+    },
+    [selectTab]
+  );
+
+  const handleConsumeTerminalLaunchRequest = useCallback(() => {
+    setTerminalLaunchRequest(null);
+  }, []);
+
   const currentMeta = TAB_META[activeTab];
   const themeTooltip =
     settings.theme === 'dev'
@@ -411,6 +432,7 @@ export function App() {
                   quickDirs={quickDirs}
                   deleteMode={settings.deleteMode}
                   onCleaned={() => void fetchSnapshot()}
+                  onOpenInTerminal={handleOpenInTerminal}
                 />
               </div>
             )}
@@ -457,6 +479,7 @@ export function App() {
                 <AppManagerView
                   deleteMode={settings.deleteMode}
                   onCleaned={() => void fetchSnapshot()}
+                  onOpenInTerminal={handleOpenInTerminal}
                 />
               </div>
             )}
@@ -471,6 +494,7 @@ export function App() {
                   quickDirs={quickDirs}
                   deleteMode={settings.deleteMode}
                   onCleaned={() => void fetchSnapshot()}
+                  onOpenInTerminal={handleOpenInTerminal}
                 />
               </div>
             )}
@@ -498,6 +522,7 @@ export function App() {
                   aiConfig={settings.aiConfig}
                   watchConfig={settings.watchConfig}
                   onOpenSettings={() => selectTab('settings')}
+                  onOpenInTerminal={handleOpenInTerminal}
                 />
               </div>
             )}
@@ -507,7 +532,10 @@ export function App() {
                 className={activeTab === 'network' ? 'view-enter' : undefined}
                 style={{ display: activeTab === 'network' ? 'block' : 'none' }}
               >
-                <NetworkView isActive={activeTab === 'network'} />
+                <NetworkView
+                  isActive={activeTab === 'network'}
+                  onOpenInTerminal={handleOpenInTerminal}
+                />
               </div>
             )}
 
@@ -519,6 +547,9 @@ export function App() {
                 <TerminalView
                   isActive={activeTab === 'terminal'}
                   customCommands={settings.customTerminalCommands || []}
+                  quickDirs={quickDirs}
+                  launchRequest={terminalLaunchRequest}
+                  onConsumeLaunchRequest={handleConsumeTerminalLaunchRequest}
                   onSaveCustomCommands={(customTerminalCommands) =>
                     handleSaveSettings({
                       ...settings,

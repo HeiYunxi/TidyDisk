@@ -19,6 +19,7 @@ import {
   RotateCcw,
   Settings,
   Sparkles,
+  Terminal,
 } from 'lucide-react';
 import type {
   AIProviderConfig,
@@ -39,6 +40,7 @@ interface OrganizerViewProps {
   aiConfig: AIProviderConfig;
   watchConfig: WatchOrganizeConfig;
   onOpenSettings: () => void;
+  onOpenInTerminal?: (cwd?: string, command?: string, runImmediately?: boolean) => void;
 }
 
 const WATCH_DEBOUNCE_OPTIONS = [
@@ -110,6 +112,7 @@ export const OrganizerView: React.FC<OrganizerViewProps> = ({
   aiConfig,
   watchConfig,
   onOpenSettings,
+  onOpenInTerminal,
 }) => {
   const toast = useToast();
   const defaultDownloads = quickDirs.find((d) => d.id === 'downloads' && d.exists)?.path || '';
@@ -447,6 +450,19 @@ export const OrganizerView: React.FC<OrganizerViewProps> = ({
               <FolderSearch size={15} aria-hidden="true" />
               选择目录
             </button>
+            {onOpenInTerminal && (
+              <button
+                type="button"
+                className="btn btn-icon"
+                style={{ height: 38, width: 38 }}
+                disabled={!targetDir}
+                title="在终端中打开目标目录"
+                aria-label="在终端中打开目标目录"
+                onClick={() => onOpenInTerminal(targetDir)}
+              >
+                <Terminal size={15} aria-hidden="true" />
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-primary"

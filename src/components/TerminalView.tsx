@@ -4,6 +4,7 @@ import {
   CornerDownLeft,
   Copy,
   Eraser,
+  FileText,
   Folder,
   FolderOpen,
   PanelRightClose,
@@ -17,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  QuickDirectory,
   TerminalCommandCategory,
   TerminalCommandPreset,
   TerminalExitEvent,
@@ -25,10 +27,20 @@ import type {
 import { parseAnsiSegments } from '../utils/ansi';
 import { useToast } from './ToastProvider';
 
+export interface TerminalLaunchRequest {
+  id: number;
+  cwd?: string;
+  command?: string;
+  runImmediately?: boolean;
+}
+
 interface TerminalViewProps {
   isActive: boolean;
   customCommands: TerminalCommandPreset[];
   onSaveCustomCommands: (next: TerminalCommandPreset[]) => Promise<void> | void;
+  quickDirs?: QuickDirectory[];
+  launchRequest?: TerminalLaunchRequest | null;
+  onConsumeLaunchRequest?: () => void;
 }
 
 interface OutputChunk {
@@ -55,9 +67,13 @@ interface TerminalTabState {
   shell: string;
   running: boolean;
   blocks: CommandBlock[];
-  history: string[];
   historyIndex: number;
   draftInput: string;
+}
+
+interface CompletionCandidate {
+  name: string;
+  isDirectory: boolean;
 }
 
 type CategoryFilter = 'all' | TerminalCommandCategory;
@@ -72,6 +88,62 @@ const CATEGORY_TABS: Array<{ id: CategoryFilter; label: string }> = [
 ];
 
 const MAX_BLOCKS_PER_TAB = 160;
+const TERMINAL_HISTORY_KEY = 'tidydisk-terminal-history';
+const TERMINAL_FONT_SIZE_KEY = 'tidydisk-terminal-font-size';
+const MAX_HISTORY_ENTRIES = 100;
+const MIN_FONT_SIZE = 11;
+const MAX_FONT_SIZE = 16;
+const DEFAULT_FONT_SIZE = 13;
+
+function loadPersistedHistory(): string[] {
+  try {
+    const raw = localStorage.getItem(TERMINAL_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    const clean: string[] = [];
+    for (const item of parsed) {
+      if (typeof item === 'string' && item.trim()) {
+        if (!seen.has(item)) {
+          seen.add(item);
+          clean.push(item);
+        }
+      }
+    }
+    return clean.slice(-MAX_HISTORY_ENTRIES);
+  } catch {
+    return [];
+  }
+}
+
+function savePersistedHistory(history: string[]): void {
+  try {
+    localStorage.setItem(
+      TERMINAL_HISTORY_KEY,
+      JSON.stringify(history.slice(-MAX_HISTORY_ENTRIES))
+    );
+  } catch {
+    // Ignore storage failures
+  }
+}
+
+function pushHistoryEntry(history: string[], cmd: string): string[] {
+  const deduped = history.filter((item) => item !== cmd);
+  return [...deduped, cmd].slice(-MAX_HISTORY_ENTRIES);
+}
+
+function loadPersistedFontSize(): number {
+  try {
+    const raw = localStorage.getItem(TERMINAL_FONT_SIZE_KEY);
+    if (!raw) return DEFAULT_FONT_SIZE;
+    const num = Number(raw);
+    if (!Number.isFinite(num)) return DEFAULT_FONT_SIZE;
+    return Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, Math.round(num)));
+  } catch {
+    return DEFAULT_FONT_SIZE;
+  }
+}
 
 function shortenPath(fullPath: string, homeDir: string): string {
   if (!fullPath) return '~';
@@ -96,6 +168,138 @@ function formatDuration(ms: number | null): string {
   if (ms === null || !Number.isFinite(ms)) return '';
   if (ms < 1000) return `${Math.max(0, Math.round(ms))}ms`;
   return `${(ms / 1000).toFixed(ms < 10000 ? 2 : 1)}s`;
+}
+
+function stripAnsiText(text: string): string {
+  return parseAnsiSegments(text)
+    .map((s) => s.text)
+    .join('');
+}
+
+function applyCompletionCandidate(
+  input: string,
+  candidate: CompletionCandidate,
+  isWin: boolean
+): string {
+  const sep = isWin ? '\\' : '/';
+  let inSingle = false;
+  let inDouble = false;
+  let escaped = false;
+  let inToken = false;
+  let tokenStart = input.length;
+  let quoteChar: '"' | "'" | null = null;
+  let value = '';
+
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (escaped) {
+      if (!inToken) {
+        inToken = true;
+        tokenStart = i - 1;
+        quoteChar = null;
+        value = '';
+      }
+      value += ch;
+      escaped = false;
+      continue;
+    }
+    if (inSingle) {
+      if (ch === "'") inSingle = false;
+      else value += ch;
+      continue;
+    }
+    if (inDouble) {
+      if (ch === '"') {
+        inDouble = false;
+      } else if (ch === '\\' && !isWin && i + 1 < input.length) {
+        const next = input[i + 1];
+        if (next === '"' || next === '\\' || next === '$' || next === '`') {
+          value += next;
+          i++;
+        } else {
+          value += ch;
+        }
+      } else {
+        value += ch;
+      }
+      continue;
+    }
+    if (/\s/.test(ch) || ch === ';' || ch === '|' || ch === '&') {
+      inToken = false;
+      tokenStart = i + 1;
+      quoteChar = null;
+      value = '';
+      continue;
+    }
+    if (!inToken) {
+      inToken = true;
+      tokenStart = i;
+      quoteChar = null;
+      value = '';
+    }
+    if (ch === '\\' && !isWin) {
+      escaped = true;
+      continue;
+    }
+    if (ch === "'") {
+      inSingle = true;
+      if (value.length === 0 && quoteChar === null) quoteChar = "'";
+      continue;
+    }
+    if (ch === '"') {
+      inDouble = true;
+      if (value.length === 0 && quoteChar === null) quoteChar = '"';
+      continue;
+    }
+    value += ch;
+  }
+
+  const prefix = inToken ? input.slice(0, tokenStart) : input;
+  const lastSepIdx = Math.max(value.lastIndexOf('/'), value.lastIndexOf('\\'));
+  const dirPrefix = lastSepIdx !== -1 ? value.slice(0, lastSepIdx + 1) : '';
+  const completedPath = `${dirPrefix}${candidate.name}${candidate.isDirectory ? sep : ''}`;
+
+  const needsQuotes = /\s/.test(completedPath) || quoteChar !== null;
+  let formatted = completedPath;
+  if (needsQuotes) {
+    if (quoteChar === "'" && !completedPath.includes("'")) {
+      formatted = `'${completedPath}'`;
+    } else {
+      const esc = isWin ? completedPath : completedPath.replace(/"/g, '\\"');
+      formatted = `"${esc}"`;
+    }
+  }
+  return `${prefix}${formatted}`;
+}
+
+function countOccurrences(haystack: string, needleLower: string): number {
+  if (!needleLower) return 0;
+  const lower = haystack.toLowerCase();
+  let count = 0;
+  let pos = 0;
+  while (true) {
+    const idx = lower.indexOf(needleLower, pos);
+    if (idx === -1) break;
+    count++;
+    pos = idx + needleLower.length;
+  }
+  return count;
+}
+
+function renderHighlightedText(text: string, query: string): React.ReactNode {
+  const q = query.trim();
+  if (!q) return text;
+  const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const parts = text.split(new RegExp(`(${escaped})`, 'ig'));
+  return parts.map((part, idx) =>
+    idx % 2 === 1 ? (
+      <mark key={idx} className="term-search-mark">
+        {part}
+      </mark>
+    ) : (
+      <React.Fragment key={idx}>{part}</React.Fragment>
+    )
+  );
 }
 
 const AnsiOutputText: React.FC<{ text: string; stream: 'stdout' | 'stderr' | 'system' }> =
@@ -130,13 +334,27 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
   isActive,
   customCommands,
   onSaveCustomCommands,
+  quickDirs = [],
+  launchRequest = null,
+  onConsumeLaunchRequest,
 }) => {
   const toast = useToast();
+  const isWin = window.tidyApi?.platform === 'win32';
 
   const [tabs, setTabs] = useState<TerminalTabState[]>([]);
   const [activeTabId, setActiveTabId] = useState<string>('');
+  const [sessionsReady, setSessionsReady] = useState<boolean>(false);
   const [inputValue, setInputValue] = useState<string>('');
   const [builtinPresets, setBuiltinPresets] = useState<TerminalCommandPreset[]>([]);
+  const [commandHistory, setCommandHistory] = useState<string[]>(() => loadPersistedHistory());
+
+  // Tab completion state
+  const [completionMatches, setCompletionMatches] = useState<CompletionCandidate[]>([]);
+
+  // Output search & font size state
+  const [searchOpen, setSearchOpen] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [fontSize, setFontSize] = useState<number>(() => loadPersistedFontSize());
 
   // Right presets panel state
   const [showPresets, setShowPresets] = useState<boolean>(true);
@@ -150,14 +368,23 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
   const tabSeqRef = useRef<number>(1);
   const homeDirRef = useRef<string>('');
   const tabsRef = useRef<TerminalTabState[]>([]);
+  const activeTabIdRef = useRef<string>('');
+  const lastHandledRequestIdRef = useRef<number>(0);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const outputSearchInputRef = useRef<HTMLInputElement | null>(null);
 
   tabsRef.current = tabs;
+  activeTabIdRef.current = activeTabId;
 
   const activeTab = useMemo(
     () => tabs.find((t) => t.id === activeTabId) || tabs[0] || null,
     [tabs, activeTabId]
+  );
+
+  const availableQuickDirs = useMemo(
+    () => quickDirs.filter((d) => d.exists).slice(0, 5),
+    [quickDirs]
   );
 
   // Sync activeTabId if tabs change
@@ -167,33 +394,70 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
     }
   }, [tabs, activeTabId]);
 
-  const createNewTab = useCallback(async (initialCwd?: string) => {
+  // Persist font size
+  useEffect(() => {
     try {
-      const info = await window.tidyApi.terminalCreate(initialCwd);
-      if (!homeDirRef.current && !initialCwd) {
-        homeDirRef.current = info.cwd;
-      }
-      const seq = tabSeqRef.current++;
-      const nextTab: TerminalTabState = {
-        id: info.sessionId,
-        title: `终端 ${seq}`,
-        cwd: info.cwd,
-        shell: info.shell,
-        running: false,
-        blocks: [],
-        history: [],
-        historyIndex: -1,
-        draftInput: '',
-      };
-      setTabs((prev) => [...prev, nextTab]);
-      setActiveTabId(info.sessionId);
-      setInputValue('');
-      return info.sessionId;
-    } catch (err) {
-      toast.error(`新建终端失败：${err instanceof Error ? err.message : String(err)}`);
-      return null;
+      localStorage.setItem(TERMINAL_FONT_SIZE_KEY, String(fontSize));
+    } catch {
+      // Ignore storage errors
     }
-  }, [toast]);
+  }, [fontSize]);
+
+  // Cmd/Ctrl+F opens output search when terminal view is active
+  useEffect(() => {
+    if (!isActive) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setSearchOpen(true);
+        requestAnimationFrame(() => {
+          outputSearchInputRef.current?.focus();
+          outputSearchInputRef.current?.select();
+        });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isActive]);
+
+  const recordHistory = useCallback((cmd: string) => {
+    setCommandHistory((prev) => {
+      const next = pushHistoryEntry(prev, cmd);
+      savePersistedHistory(next);
+      return next;
+    });
+  }, []);
+
+  const createNewTab = useCallback(
+    async (initialCwd?: string): Promise<{ sessionId: string; cwd: string } | null> => {
+      try {
+        const info = await window.tidyApi.terminalCreate(initialCwd);
+        if (!homeDirRef.current && !initialCwd) {
+          homeDirRef.current = info.cwd;
+        }
+        const seq = tabSeqRef.current++;
+        const nextTab: TerminalTabState = {
+          id: info.sessionId,
+          title: `终端 ${seq}`,
+          cwd: info.cwd,
+          shell: info.shell,
+          running: false,
+          blocks: [],
+          historyIndex: -1,
+          draftInput: '',
+        };
+        setTabs((prev) => [...prev, nextTab]);
+        setActiveTabId(info.sessionId);
+        setInputValue('');
+        setCompletionMatches([]);
+        return { sessionId: info.sessionId, cwd: info.cwd };
+      } catch (err) {
+        toast.error(`新建终端失败：${err instanceof Error ? err.message : String(err)}`);
+        return null;
+      }
+    },
+    [toast]
+  );
 
   // Initialize first session + presets + IPC event subscriptions
   useEffect(() => {
@@ -227,15 +491,17 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
             shell: info.shell,
             running: false,
             blocks: [],
-            history: [],
             historyIndex: -1,
             draftInput: '',
           },
         ]);
         setActiveTabId(info.sessionId);
+        setSessionsReady(true);
       })
       .catch(() => {
-        // Ignore
+        if (!cancelled) {
+          setSessionsReady(true);
+        }
       });
 
     const unsubOutput = window.tidyApi.onTerminalOutput((ev: TerminalOutputEvent) => {
@@ -309,7 +575,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
     };
   }, []);
 
-  // Auto-scroll terminal viewport to bottom when active tab output updates
+  // Auto-scroll terminal viewport to bottom when active tab output updates (skip while searching)
   const activeBlocksCount = activeTab?.blocks.length ?? 0;
   const lastBlockChunkLen =
     activeTab && activeTab.blocks.length > 0
@@ -321,23 +587,25 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
   const activeTabRunning = activeTab?.running ?? false;
 
   useEffect(() => {
+    if (searchQuery.trim()) return;
     const el = viewportRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
-  }, [activeTabId, activeBlocksCount, lastBlockChunkLen, activeTabRunning]);
+  }, [activeTabId, activeBlocksCount, lastBlockChunkLen, activeTabRunning, searchQuery]);
 
   // Focus input when tab becomes visible or switched
   useEffect(() => {
-    if (isActive && activeTabId) {
+    if (isActive && activeTabId && !searchOpen) {
       inputRef.current?.focus();
     }
-  }, [isActive, activeTabId]);
+  }, [isActive, activeTabId, searchOpen]);
 
   const handleCloseTab = useCallback(
     async (tabId: string, e: React.MouseEvent) => {
       e.stopPropagation();
       if (tabsRef.current.length <= 1) return;
       await window.tidyApi.terminalClose(tabId);
+      setCompletionMatches([]);
       setTabs((prev) => {
         const idx = prev.findIndex((t) => t.id === tabId);
         const remaining = prev.filter((t) => t.id !== tabId);
@@ -358,9 +626,45 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
     );
   }, [activeTab]);
 
+  const switchSessionCwd = useCallback(
+    async (sessionId: string, targetDir: string, printNotice = true): Promise<string | null> => {
+      try {
+        const updated = await window.tidyApi.terminalSetCwd(sessionId, targetDir);
+        const display = shortenPath(updated.cwd, homeDirRef.current);
+        const noticeBlock: CommandBlock = {
+          id: `cd-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          command: '',
+          cwd: updated.cwd,
+          startedAt: Date.now(),
+          chunks: [{ stream: 'system', text: `cd ${display}\n` }],
+          running: false,
+          exitCode: 0,
+          signal: null,
+          durationMs: null,
+        };
+        setTabs((prev) =>
+          prev.map((t) => {
+            if (t.id !== sessionId) return t;
+            const nextBlocks = printNotice
+              ? [...t.blocks.slice(-(MAX_BLOCKS_PER_TAB - 1)), noticeBlock]
+              : t.blocks;
+            return { ...t, cwd: updated.cwd, blocks: nextBlocks };
+          })
+        );
+        setCompletionMatches([]);
+        return updated.cwd;
+      } catch (err) {
+        toast.error(`切换目录失败：${err instanceof Error ? err.message : String(err)}`);
+        return null;
+      }
+    },
+    [toast]
+  );
+
   const executeCommand = useCallback(
-    async (rawCommand: string) => {
-      const tab = tabsRef.current.find((t) => t.id === activeTabId) || tabsRef.current[0];
+    async (rawCommand: string, targetTabId?: string, overrideCwd?: string) => {
+      const resolvedId = targetTabId || activeTabIdRef.current;
+      const tab = tabsRef.current.find((t) => t.id === resolvedId) || tabsRef.current[0];
       if (!tab) return;
 
       const trimmed = rawCommand.trim();
@@ -371,16 +675,14 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
         return;
       }
 
+      setCompletionMatches([]);
+      recordHistory(trimmed);
+
       if (trimmed === 'clear' || trimmed === 'cls') {
         setTabs((prev) =>
-          prev.map((t) => {
-            if (t.id !== tab.id) return t;
-            const nextHistory =
-              t.history[t.history.length - 1] === trimmed
-                ? t.history
-                : [...t.history.slice(-99), trimmed];
-            return { ...t, blocks: [], history: nextHistory, historyIndex: -1, draftInput: '' };
-          })
+          prev.map((t) =>
+            t.id === tab.id ? { ...t, blocks: [], historyIndex: -1, draftInput: '' } : t
+          )
         );
         return;
       }
@@ -389,7 +691,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
       const newBlock: CommandBlock = {
         id: blockId,
         command: trimmed,
-        cwd: tab.cwd,
+        cwd: overrideCwd || tab.cwd,
         startedAt: Date.now(),
         chunks: [],
         running: true,
@@ -401,16 +703,11 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
       setTabs((prev) =>
         prev.map((t) => {
           if (t.id !== tab.id) return t;
-          const nextHistory =
-            t.history[t.history.length - 1] === trimmed
-              ? t.history
-              : [...t.history.slice(-99), trimmed];
           const nextBlocks = [...t.blocks.slice(-(MAX_BLOCKS_PER_TAB - 1)), newBlock];
           return {
             ...t,
             running: true,
             blocks: nextBlocks,
-            history: nextHistory,
             historyIndex: -1,
             draftInput: '',
           };
@@ -441,8 +738,78 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
         );
       }
     },
-    [activeTabId, toast]
+    [recordHistory, toast]
   );
+
+  // Handle cross-module incoming launch requests
+  useEffect(() => {
+    if (!sessionsReady || !launchRequest) return;
+    if (launchRequest.id === lastHandledRequestIdRef.current) return;
+    lastHandledRequestIdRef.current = launchRequest.id;
+
+    const req = launchRequest;
+    onConsumeLaunchRequest?.();
+
+    const runLaunch = async () => {
+      const current =
+        tabsRef.current.find((t) => t.id === activeTabIdRef.current) || tabsRef.current[0] || null;
+
+      let targetSessionId: string | null = null;
+      let resolvedCwd: string | undefined = req.cwd;
+
+      if (!current || current.running) {
+        const created = await createNewTab(req.cwd);
+        if (!created) return;
+        targetSessionId = created.sessionId;
+        resolvedCwd = created.cwd;
+        if (req.cwd) {
+          const display = shortenPath(created.cwd, homeDirRef.current);
+          const noticeBlock: CommandBlock = {
+            id: `cd-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            command: '',
+            cwd: created.cwd,
+            startedAt: Date.now(),
+            chunks: [{ stream: 'system', text: `cd ${display}\n` }],
+            running: false,
+            exitCode: 0,
+            signal: null,
+            durationMs: null,
+          };
+          setTabs((prev) =>
+            prev.map((t) =>
+              t.id === created.sessionId ? { ...t, blocks: [...t.blocks, noticeBlock] } : t
+            )
+          );
+        }
+      } else {
+        targetSessionId = current.id;
+        resolvedCwd = current.cwd;
+        if (req.cwd) {
+          const nextCwd = await switchSessionCwd(current.id, req.cwd, true);
+          if (nextCwd) {
+            resolvedCwd = nextCwd;
+          }
+        }
+      }
+
+      if (!targetSessionId) return;
+
+      if (req.command && req.command.trim()) {
+        if (req.runImmediately) {
+          setInputValue('');
+          await executeCommand(req.command, targetSessionId, resolvedCwd);
+        } else {
+          setInputValue(req.command);
+        }
+      }
+
+      requestAnimationFrame(() => {
+        inputRef.current?.focus();
+      });
+    };
+
+    void runLaunch();
+  }, [sessionsReady, launchRequest, onConsumeLaunchRequest, createNewTab, switchSessionCwd, executeCommand]);
 
   const handleSendStdin = useCallback(
     async (line: string) => {
@@ -471,6 +838,19 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
     await window.tidyApi.terminalInterrupt(activeTab.id);
   }, [activeTab]);
 
+  const handleSwitchQuickDir = useCallback(
+    async (dirPath: string) => {
+      if (!activeTab) return;
+      if (activeTab.running) {
+        toast.warning('命令执行中，无法切换目录');
+        return;
+      }
+      await switchSessionCwd(activeTab.id, dirPath, true);
+      inputRef.current?.focus();
+    },
+    [activeTab, switchSessionCwd, toast]
+  );
+
   const handleBrowseFolder = useCallback(async () => {
     if (!activeTab) return;
     if (activeTab.running) {
@@ -479,16 +859,9 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
     }
     const picked = await window.tidyApi.selectFolder(activeTab.cwd);
     if (!picked) return;
-    try {
-      const updated = await window.tidyApi.terminalSetCwd(activeTab.id, picked);
-      setTabs((prev) =>
-        prev.map((t) => (t.id === activeTab.id ? { ...t, cwd: updated.cwd } : t))
-      );
-      inputRef.current?.focus();
-    } catch (err) {
-      toast.error(`切换目录失败：${err instanceof Error ? err.message : String(err)}`);
-    }
-  }, [activeTab, toast]);
+    await switchSessionCwd(activeTab.id, picked, true);
+    inputRef.current?.focus();
+  }, [activeTab, switchSessionCwd, toast]);
 
   const handleCopyOutput = useCallback(async () => {
     if (!activeTab || activeTab.blocks.length === 0) {
@@ -497,12 +870,12 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
     }
     const plain = activeTab.blocks
       .map((blk) => {
-        const header = `$ ${blk.command}`;
-        const body = blk.chunks
-          .map((c) => parseAnsiSegments(c.text).map((s) => s.text).join(''))
-          .join('');
-        return body ? `${header}\n${body}` : header;
+        const header = blk.command ? `$ ${blk.command}` : '';
+        const body = blk.chunks.map((c) => stripAnsiText(c.text)).join('');
+        if (header && body) return `${header}\n${body}`;
+        return header || body;
       })
+      .filter(Boolean)
       .join('\n\n');
 
     try {
@@ -515,17 +888,58 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
     }
   }, [activeTab, toast]);
 
+  const handleTabComplete = useCallback(async () => {
+    if (!activeTab || activeTab.running) return;
+    try {
+      const res = await window.tidyApi.completeTerminalInput(activeTab.id, inputValue);
+      if (res.matches.length === 0) {
+        setCompletionMatches([]);
+        return;
+      }
+      setInputValue(res.completedInput);
+      if (res.matches.length === 1) {
+        setCompletionMatches([]);
+      } else {
+        setCompletionMatches(res.matches);
+      }
+    } catch {
+      setCompletionMatches([]);
+    }
+  }, [activeTab, inputValue]);
+
+  const handlePickCompletion = useCallback(
+    (candidate: CompletionCandidate) => {
+      setInputValue((prev) => applyCompletionCandidate(prev, candidate, isWin));
+      setCompletionMatches([]);
+      inputRef.current?.focus();
+    },
+    [isWin]
+  );
+
   const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (!activeTab) return;
 
+    if (e.key === 'Tab' && !activeTab.running) {
+      e.preventDefault();
+      void handleTabComplete();
+      return;
+    }
+
+    if (e.key === 'Escape' && completionMatches.length > 0) {
+      e.preventDefault();
+      setCompletionMatches([]);
+      return;
+    }
+
     if (e.ctrlKey && e.key.toLowerCase() === 'c') {
       const selection = window.getSelection()?.toString();
-      if (selection) return; // Allow normal text copy if text is selected
+      if (selection) return;
       e.preventDefault();
       if (activeTab.running) {
         void handleInterrupt();
       } else if (inputValue) {
         setInputValue('');
+        setCompletionMatches([]);
       }
       return;
     }
@@ -538,6 +952,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
 
     if (e.key === 'Enter') {
       e.preventDefault();
+      setCompletionMatches([]);
       if (activeTab.running) {
         const payload = inputValue;
         setInputValue('');
@@ -551,11 +966,12 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
     }
 
     if (!activeTab.running && e.key === 'ArrowUp') {
-      if (activeTab.history.length === 0) return;
+      if (commandHistory.length === 0) return;
       e.preventDefault();
+      setCompletionMatches([]);
       const nextIdx =
         activeTab.historyIndex === -1
-          ? activeTab.history.length - 1
+          ? commandHistory.length - 1
           : Math.max(0, activeTab.historyIndex - 1);
       const nextDraft = activeTab.historyIndex === -1 ? inputValue : activeTab.draftInput;
       setTabs((prev) =>
@@ -563,14 +979,15 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
           t.id === activeTab.id ? { ...t, historyIndex: nextIdx, draftInput: nextDraft } : t
         )
       );
-      setInputValue(activeTab.history[nextIdx] || '');
+      setInputValue(commandHistory[nextIdx] || '');
       return;
     }
 
     if (!activeTab.running && e.key === 'ArrowDown') {
       if (activeTab.historyIndex === -1) return;
       e.preventDefault();
-      if (activeTab.historyIndex >= activeTab.history.length - 1) {
+      setCompletionMatches([]);
+      if (activeTab.historyIndex >= commandHistory.length - 1) {
         const restored = activeTab.draftInput;
         setTabs((prev) =>
           prev.map((t) => (t.id === activeTab.id ? { ...t, historyIndex: -1 } : t))
@@ -581,7 +998,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
         setTabs((prev) =>
           prev.map((t) => (t.id === activeTab.id ? { ...t, historyIndex: nextIdx } : t))
         );
-        setInputValue(activeTab.history[nextIdx] || '');
+        setInputValue(commandHistory[nextIdx] || '');
       }
     }
   };
@@ -593,9 +1010,57 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
     }
   };
 
+  // Search filtering & match count computation
+  const outputSearchResult = useMemo(() => {
+    const blocks = activeTab?.blocks || [];
+    const q = searchQuery.trim();
+    if (!q) {
+      return {
+        filtering: false,
+        matchCount: 0,
+        filteredBlocks: blocks.map((block) => ({ block, matchedLines: null as string[] | null })),
+      };
+    }
+
+    const qLower = q.toLowerCase();
+    let totalMatches = 0;
+    const filteredBlocks: Array<{ block: CommandBlock; matchedLines: string[] }> = [];
+
+    for (const block of blocks) {
+      const cmdMatches = block.command ? countOccurrences(block.command, qLower) : 0;
+      const plainOutput = block.chunks.map((c) => stripAnsiText(c.text)).join('');
+      const allLines = plainOutput ? plainOutput.split(/\r?\n/) : [];
+      const matchedLines: string[] = [];
+      let outputMatches = 0;
+
+      for (const line of allLines) {
+        const c = countOccurrences(line, qLower);
+        if (c > 0) {
+          matchedLines.push(line);
+          outputMatches += c;
+        }
+      }
+
+      if (cmdMatches > 0 || outputMatches > 0) {
+        totalMatches += cmdMatches + outputMatches;
+        filteredBlocks.push({ block, matchedLines });
+      }
+    }
+
+    return {
+      filtering: true,
+      matchCount: totalMatches,
+      filteredBlocks,
+    };
+  }, [activeTab?.blocks, searchQuery]);
+
   const allPresets = useMemo<TerminalCommandPreset[]>(
     () => [
-      ...customCommands.map((c) => ({ ...c, category: c.category || ('custom' as const), builtin: false })),
+      ...customCommands.map((c) => ({
+        ...c,
+        category: c.category || ('custom' as const),
+        builtin: false,
+      })),
       ...builtinPresets,
     ],
     [customCommands, builtinPresets]
@@ -649,11 +1114,13 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
 
   const handleFillPreset = (command: string) => {
     setInputValue(command);
+    setCompletionMatches([]);
     inputRef.current?.focus();
   };
 
   const handleRunPreset = (command: string) => {
     setInputValue('');
+    setCompletionMatches([]);
     void executeCommand(command);
     inputRef.current?.focus();
   };
@@ -677,11 +1144,15 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
                   tabIndex={0}
                   aria-selected={isCurrent}
                   className={`term-tab ${isCurrent ? 'active' : ''}`}
-                  onClick={() => setActiveTabId(tab.id)}
+                  onClick={() => {
+                    setActiveTabId(tab.id);
+                    setCompletionMatches([]);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
                       setActiveTabId(tab.id);
+                      setCompletionMatches([]);
                     }
                   }}
                 >
@@ -716,17 +1187,6 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
           </div>
 
           <div className="term-toolbar">
-            <button
-              type="button"
-              className="term-tool-btn"
-              title="切换工作目录"
-              disabled={!activeTab || activeTab.running}
-              onClick={() => void handleBrowseFolder()}
-            >
-              <FolderOpen size={13} />
-              <span>浏览目录</span>
-            </button>
-
             {activeTab?.running && (
               <button
                 type="button"
@@ -738,6 +1198,53 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
                 <span>停止</span>
               </button>
             )}
+
+            <button
+              type="button"
+              className={`term-tool-btn term-tool-icon ${searchOpen ? 'active' : ''}`}
+              title={`搜索输出 (${isWin ? 'Ctrl+F' : '⌘F'})`}
+              aria-label="搜索输出"
+              onClick={() => {
+                setSearchOpen((prev) => {
+                  const next = !prev;
+                  if (next) {
+                    requestAnimationFrame(() => {
+                      outputSearchInputRef.current?.focus();
+                      outputSearchInputRef.current?.select();
+                    });
+                  } else {
+                    setSearchQuery('');
+                    inputRef.current?.focus();
+                  }
+                  return next;
+                });
+              }}
+            >
+              <Search size={13} />
+            </button>
+
+            <div className="term-font-group" role="group" aria-label="终端字号">
+              <button
+                type="button"
+                className="term-font-btn mono"
+                title={`缩小字体 (${fontSize}px)`}
+                aria-label="缩小字体"
+                disabled={fontSize <= MIN_FONT_SIZE}
+                onClick={() => setFontSize((s) => Math.max(MIN_FONT_SIZE, s - 1))}
+              >
+                A-
+              </button>
+              <button
+                type="button"
+                className="term-font-btn mono"
+                title={`放大字体 (${fontSize}px)`}
+                aria-label="放大字体"
+                disabled={fontSize >= MAX_FONT_SIZE}
+                onClick={() => setFontSize((s) => Math.min(MAX_FONT_SIZE, s + 1))}
+              >
+                A+
+              </button>
+            </div>
 
             <button
               type="button"
@@ -758,7 +1265,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
               onClick={() => void handleCopyOutput()}
             >
               {copiedFlag ? <Check size={13} /> : <Copy size={13} />}
-              <span>复制</span>
+              <span>复制输出</span>
             </button>
 
             <button
@@ -773,18 +1280,48 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
           </div>
         </div>
 
-        {/* Working Directory Bar */}
+        {/* Working Directory Bar + Quick Directory Switcher */}
         <div className="term-cwd-bar">
-          <button
-            type="button"
-            className="term-cwd-pill mono"
-            title={activeTab?.cwd || '~'}
-            disabled={!activeTab || activeTab.running}
-            onClick={() => void handleBrowseFolder()}
-          >
-            <Folder size={13} />
-            <span className="term-cwd-text">{displayCwd}</span>
-          </button>
+          <div className="term-cwd-left">
+            <button
+              type="button"
+              className="term-cwd-pill mono"
+              title={activeTab?.cwd || '~'}
+              disabled={!activeTab || activeTab.running}
+              onClick={() => void handleBrowseFolder()}
+            >
+              <Folder size={13} />
+              <span className="term-cwd-text">{displayCwd}</span>
+            </button>
+
+            <div className="term-quickdirs" role="group" aria-label="快捷目录">
+              {availableQuickDirs.map((dir) => {
+                const isCurrentDir = activeTab?.cwd === dir.path;
+                return (
+                  <button
+                    key={dir.id}
+                    type="button"
+                    className={`term-quickdir-chip ${isCurrentDir ? 'active' : ''}`}
+                    title={`切换到 ${dir.path}`}
+                    disabled={!activeTab || activeTab.running}
+                    onClick={() => void handleSwitchQuickDir(dir.path)}
+                  >
+                    {dir.label}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                className="term-quickdir-chip term-quickdir-browse"
+                title="浏览选择目录"
+                aria-label="浏览选择目录"
+                disabled={!activeTab || activeTab.running}
+                onClick={() => void handleBrowseFolder()}
+              >
+                <FolderOpen size={12} />
+              </button>
+            </div>
+          </div>
 
           <div className="term-cwd-meta">
             {activeTab?.running && (
@@ -797,21 +1334,82 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
           </div>
         </div>
 
+        {/* Toggleable Output Search Bar */}
+        {searchOpen && (
+          <div className="term-output-search-bar">
+            <Search size={13} className="term-output-search-icon" aria-hidden="true" />
+            <input
+              ref={outputSearchInputRef}
+              type="text"
+              className="term-output-search-input mono"
+              placeholder="搜索输出内容..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setSearchQuery('');
+                  setSearchOpen(false);
+                  inputRef.current?.focus();
+                }
+              }}
+            />
+            {searchQuery.trim() && (
+              <span className="term-output-search-count mono">
+                {outputSearchResult.matchCount} 处匹配
+              </span>
+            )}
+            {searchQuery && (
+              <button
+                type="button"
+                className="term-output-search-btn"
+                title="清空搜索词"
+                aria-label="清空搜索词"
+                onClick={() => {
+                  setSearchQuery('');
+                  outputSearchInputRef.current?.focus();
+                }}
+              >
+                <Eraser size={12} />
+              </button>
+            )}
+            <button
+              type="button"
+              className="term-output-search-btn"
+              title="关闭搜索 (Esc)"
+              aria-label="关闭搜索"
+              onClick={() => {
+                setSearchQuery('');
+                setSearchOpen(false);
+                inputRef.current?.focus();
+              }}
+            >
+              <X size={13} />
+            </button>
+          </div>
+        )}
+
         {/* Dark Carbon Terminal Viewport */}
         <div
           ref={viewportRef}
           className="term-viewport"
+          style={{ fontSize: `${fontSize}px` }}
           onClick={handleViewportClick}
         >
-          {(!activeTab || activeTab.blocks.length === 0) ? (
+          {!activeTab || activeTab.blocks.length === 0 ? (
             <div className="term-empty mono">
               <TerminalIcon size={15} />
               <span>{displayCwd}</span>
               <span className="term-empty-sep">·</span>
               <span>{shellLabel}</span>
             </div>
+          ) : outputSearchResult.filtering && outputSearchResult.filteredBlocks.length === 0 ? (
+            <div className="term-empty mono">
+              <Search size={14} />
+              <span>未找到包含 “{searchQuery.trim()}” 的输出</span>
+            </div>
           ) : (
-            activeTab.blocks.map((block) => {
+            outputSearchResult.filteredBlocks.map(({ block, matchedLines }) => {
               const blockCwd = shortenPath(block.cwd, homeDirRef.current);
               const isSuccess = block.exitCode === 0 && !block.signal;
               const isInterrupted = Boolean(block.signal);
@@ -825,7 +1423,11 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
                         <span className="term-block-cwd" title={block.cwd}>
                           {blockCwd}
                         </span>
-                        <span className="term-block-cmd-text">{block.command}</span>
+                        <span className="term-block-cmd-text">
+                          {outputSearchResult.filtering
+                            ? renderHighlightedText(block.command, searchQuery)
+                            : block.command}
+                        </span>
                       </div>
 
                       <div className="term-block-meta mono">
@@ -855,22 +1457,69 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
                     </div>
                   )}
 
-                  {block.chunks.length > 0 && (
-                    <pre className="term-block-output mono">
-                      {block.chunks.map((chunk, idx) => (
-                        <AnsiOutputText
-                          key={idx}
-                          text={chunk.text}
-                          stream={chunk.stream}
-                        />
-                      ))}
-                    </pre>
+                  {outputSearchResult.filtering ? (
+                    matchedLines &&
+                    matchedLines.length > 0 && (
+                      <pre className="term-block-output mono">
+                        {matchedLines.map((line, idx) => (
+                          <div key={idx} className="term-search-line">
+                            {renderHighlightedText(line, searchQuery)}
+                          </div>
+                        ))}
+                      </pre>
+                    )
+                  ) : (
+                    block.chunks.length > 0 && (
+                      <pre className="term-block-output mono">
+                        {block.chunks.map((chunk, idx) => (
+                          <AnsiOutputText
+                            key={idx}
+                            text={chunk.text}
+                            stream={chunk.stream}
+                          />
+                        ))}
+                      </pre>
+                    )
                   )}
                 </div>
               );
             })
           )}
         </div>
+
+        {/* Tab Autocomplete Candidates Bar */}
+        {completionMatches.length > 0 && (
+          <div className="term-completion-bar" role="listbox" aria-label="路径补全候选">
+            <div className="term-completion-list">
+              {completionMatches.map((item) => (
+                <button
+                  key={`${item.isDirectory ? 'd' : 'f'}:${item.name}`}
+                  type="button"
+                  role="option"
+                  aria-selected={false}
+                  className={`term-completion-item mono ${item.isDirectory ? 'dir' : 'file'}`}
+                  title={item.isDirectory ? `${item.name}/` : item.name}
+                  onClick={() => handlePickCompletion(item)}
+                >
+                  {item.isDirectory ? <Folder size={12} /> : <FileText size={12} />}
+                  <span>{item.isDirectory ? `${item.name}${isWin ? '\\' : '/'}` : item.name}</span>
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="term-completion-close"
+              title="关闭候选 (Esc)"
+              aria-label="关闭候选"
+              onClick={() => {
+                setCompletionMatches([]);
+                inputRef.current?.focus();
+              }}
+            >
+              <X size={12} />
+            </button>
+          </div>
+        )}
 
         {/* Bottom Interactive Prompt Bar */}
         <div className="term-input-bar">
@@ -884,13 +1533,19 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
             ref={inputRef}
             type="text"
             className="term-input mono"
+            style={{ fontSize: `${fontSize}px` }}
             value={inputValue}
-            onChange={(e) => setInputValue(e.target.value)}
+            onChange={(e) => {
+              setInputValue(e.target.value);
+              if (completionMatches.length > 0) {
+                setCompletionMatches([]);
+              }
+            }}
             onKeyDown={handleInputKeyDown}
             placeholder={
               activeTab?.running
                 ? '输入内容发送至标准输入，Ctrl+C 停止...'
-                : '输入命令，回车执行（↑/↓ 历史，Ctrl+L 清屏）'
+                : '输入命令（Tab 补全，↑/↓ 历史，Ctrl+L 清屏）'
             }
             spellCheck={false}
             autoComplete="off"
