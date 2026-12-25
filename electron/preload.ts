@@ -4,6 +4,7 @@ import type {
   AIProviderConfig,
   ActiveConnectionsSnapshot,
   AnalysisResult,
+  AppLeftoverScanResult,
   AppSettings,
   CleanExecutionResult,
   CleanScanSummary,
@@ -17,6 +18,7 @@ import type {
   FilePreviewInfo,
   FileSearchQuery,
   FileSearchResult,
+  InstalledAppInfo,
   MediaScanQuery,
   MediaScanResult,
   NetworkEnvironment,
@@ -28,6 +30,8 @@ import type {
   PingResult,
   ProcessSnapshot,
   QuickDirectory,
+  StartupItem,
+  StartupToggleResult,
   SystemSnapshot,
   TcpProbeResult,
   TerminalCommandPreset,
@@ -67,6 +71,12 @@ export interface TidyApi {
   scanDevJunk: (rootDir: string) => Promise<DevJunkProjectItem[]>;
   executeCleanup: (paths: string[], mode: DeleteMode) => Promise<CleanExecutionResult>;
   getCleanupHistory: () => Promise<CleanupHistorySummary>;
+  listInstalledApps: () => Promise<InstalledAppInfo[]>;
+  scanAppLeftovers: (
+    app: Pick<InstalledAppInfo, 'id' | 'name' | 'bundleId' | 'appPath'>
+  ) => Promise<AppLeftoverScanResult>;
+  listStartupItems: () => Promise<StartupItem[]>;
+  toggleStartupItem: (item: StartupItem, enable: boolean) => Promise<StartupToggleResult>;
   analyzeDirectory: (rootPath: string) => Promise<AnalysisResult>;
   searchFiles: (query: FileSearchQuery) => Promise<FileSearchResult>;
   scanMedia: (query: MediaScanQuery) => Promise<MediaScanResult>;
@@ -131,6 +141,10 @@ const tidyApi: TidyApi = {
   scanDevJunk: (rootDir) => ipcRenderer.invoke('cleaner:scanDevJunk', rootDir),
   executeCleanup: (paths, mode) => ipcRenderer.invoke('cleaner:execute', paths, mode),
   getCleanupHistory: () => ipcRenderer.invoke('cleaner:history'),
+  listInstalledApps: () => ipcRenderer.invoke('apps:list'),
+  scanAppLeftovers: (app) => ipcRenderer.invoke('apps:leftovers', app),
+  listStartupItems: () => ipcRenderer.invoke('apps:startupList'),
+  toggleStartupItem: (item, enable) => ipcRenderer.invoke('apps:startupToggle', item, enable),
   analyzeDirectory: (rootPath) => ipcRenderer.invoke('analyzer:scan', rootPath),
   searchFiles: (query) => ipcRenderer.invoke('search:files', query),
   scanMedia: (query) => ipcRenderer.invoke('media:scan', query),

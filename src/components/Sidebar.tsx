@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Activity,
+  AppWindow,
   Copy,
   FolderKanban,
   HardDrive,
@@ -21,6 +22,7 @@ export type NavTab =
   | 'search'
   | 'media'
   | 'cleaner'
+  | 'apps'
   | 'analyzer'
   | 'duplicates'
   | 'organizer'
@@ -66,6 +68,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
     label: '清理与整理',
     items: [
       { id: 'cleaner', label: '智能清理', icon: <Trash2 size={17} /> },
+      { id: 'apps', label: '应用管理', icon: <AppWindow size={17} /> },
       { id: 'organizer', label: '文件智能整理', icon: <FolderKanban size={17} /> },
     ],
   },

@@ -599,3 +599,62 @@ export interface TerminalExitEvent {
   cwd: string;
   durationMs: number;
 }
+
+export type AppLeftoverCategory =
+  | 'support'
+  | 'cache'
+  | 'preferences'
+  | 'container'
+  | 'logs'
+  | 'state'
+  | 'other';
+
+export interface AppLeftoverItem {
+  path: string;
+  name: string;
+  category: AppLeftoverCategory;
+  sizeBytes: number;
+  isDirectory: boolean;
+}
+
+export interface InstalledAppInfo {
+  id: string;
+  name: string;
+  bundleId?: string;
+  version?: string;
+  appPath: string;
+  sizeBytes: number;
+  modifiedAt: number;
+  iconDataUrl?: string;
+  source: 'applications' | 'user-applications' | 'registry';
+  isSystemProtected?: boolean;
+  uninstallCommand?: string;
+}
+
+export interface AppLeftoverScanResult {
+  appId: string;
+  appPath: string;
+  leftovers: AppLeftoverItem[];
+  totalLeftoverBytes: number;
+  durationMs: number;
+}
+
+export type StartupItemScope = 'user' | 'system';
+
+export interface StartupItem {
+  id: string;
+  name: string;
+  label: string;
+  scope: StartupItemScope;
+  sourcePath: string;
+  programPath?: string;
+  enabled: boolean;
+  canToggle: boolean;
+  canDelete: boolean;
+}
+
+export interface StartupToggleResult {
+  ok: boolean;
+  enabled: boolean;
+  message?: string;
+}

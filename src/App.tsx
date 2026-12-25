@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
+  AppWindow,
   Cat,
   Copy,
   FolderKanban,
@@ -27,6 +28,7 @@ import { DashboardView } from './components/DashboardView';
 import { SearchView } from './components/SearchView';
 import { MediaGalleryView } from './components/MediaGalleryView';
 import { CleanerView } from './components/CleanerView';
+import { AppManagerView } from './components/AppManagerView';
 import { AnalyzerView } from './components/AnalyzerView';
 import { DuplicatesView } from './components/DuplicatesView';
 import { OrganizerView } from './components/OrganizerView';
@@ -55,6 +57,10 @@ const TAB_META: Record<NavTab, TabMeta> = {
   cleaner: {
     title: '智能清理',
     icon: <Trash2 size={16} />,
+  },
+  apps: {
+    title: '应用管理',
+    icon: <AppWindow size={16} />,
   },
   analyzer: {
     title: '空间分析',
@@ -438,6 +444,18 @@ export function App() {
                       customCleanerRules,
                     })
                   }
+                  onCleaned={() => void fetchSnapshot()}
+                />
+              </div>
+            )}
+
+            {visitedTabs.has('apps') && (
+              <div
+                className={activeTab === 'apps' ? 'view-enter' : undefined}
+                style={{ display: activeTab === 'apps' ? 'block' : 'none' }}
+              >
+                <AppManagerView
+                  deleteMode={settings.deleteMode}
                   onCleaned={() => void fetchSnapshot()}
                 />
               </div>
