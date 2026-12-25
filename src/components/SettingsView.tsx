@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Bot,
   CheckCircle2,
+  Command,
   Database,
+  FolderOpen,
   Monitor,
   Moon,
   Palette,
@@ -304,6 +306,104 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </span>
               </button>
             ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Section 1.5: Global Shortcuts & Screenshots */}
+      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+        <div
+          className="row-between"
+          style={{ padding: '14px 20px', background: 'var(--bg-subtle)' }}
+        >
+          <div className="row" style={{ gap: 10 }}>
+            <div
+              aria-hidden="true"
+              style={{
+                width: 30,
+                height: 30,
+                borderRadius: 8,
+                background: 'var(--accent-soft)',
+                color: 'var(--accent)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Command size={15} />
+            </div>
+            <div style={{ fontWeight: 650, fontSize: 14 }}>快捷键与截图悬浮</div>
+          </div>
+        </div>
+
+        <div className="row-between" style={PREF_ROW_STYLE}>
+          <div style={{ paddingRight: 16 }}>
+            <div style={{ fontWeight: 600, fontSize: 13.5 }}>全局快捷键</div>
+            <div className="shortcut-chips-row">
+              <span className="shortcut-chip">
+                <kbd className="palette-kbd">{isMac ? '⌥⌘P' : 'Alt+Ctrl+P'}</kbd> 命令面板
+              </span>
+              <span className="shortcut-chip">
+                <kbd className="palette-kbd">{isMac ? '⌥⌘S' : 'Alt+Ctrl+S'}</kbd> 区域截图
+              </span>
+              <span className="shortcut-chip">
+                <kbd className="palette-kbd">{isMac ? '⌥⌘F' : 'Alt+Ctrl+F'}</kbd> 截图悬浮
+              </span>
+              <span className="shortcut-chip">
+                <kbd className="palette-kbd">{isMac ? '⌥⌘V' : 'Alt+Ctrl+V'}</kbd> 剪贴板贴图
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={draft.globalShortcutsEnabled !== false}
+            aria-label="全局快捷键"
+            className={`switch ${draft.globalShortcutsEnabled !== false ? 'on' : ''}`}
+            onClick={() => {
+              const nextVal = draft.globalShortcutsEnabled === false;
+              void saveImmediate(
+                { ...draft, globalShortcutsEnabled: nextVal },
+                nextVal ? '已开启全局快捷键' : '已关闭全局快捷键'
+              );
+            }}
+          />
+        </div>
+
+        <div className="row-between" style={PREF_ROW_STYLE}>
+          <div style={{ paddingRight: 16, minWidth: 0, flex: 1 }}>
+            <div style={{ fontWeight: 600, fontSize: 13.5 }}>截图保存目录</div>
+            <div
+              className="mono truncate"
+              style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}
+              title={draft.screenshotDir || '~/Pictures/TidyDisk Screenshots'}
+            >
+              {draft.screenshotDir || '~/Pictures/TidyDisk Screenshots'}
+            </div>
+          </div>
+          <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={async () => {
+                const picked = await window.tidyApi.selectFolder(draft.screenshotDir || undefined);
+                if (picked) {
+                  void saveImmediate({ ...draft, screenshotDir: picked }, '已更新截图保存目录');
+                }
+              }}
+            >
+              <FolderOpen size={13} />
+              更改目录
+            </button>
+            {draft.screenshotDir && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => void saveImmediate({ ...draft, screenshotDir: '' }, '已恢复默认截图目录')}
+              >
+                默认
+              </button>
+            )}
           </div>
         </div>
       </div>

@@ -2,13 +2,16 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AppWindow,
+  Camera,
   Cat,
+  Command,
   Copy,
   FolderKanban,
   HardDrive,
   Images,
   Moon,
   Network,
+  Pin,
   Search,
   Settings,
   ShieldAlert,
@@ -20,10 +23,16 @@ import {
 import type {
   AppSettings,
   DeleteMode,
+  QuickActionKind,
   QuickDirectory,
+  ScreenshotMode,
   SystemSnapshot,
+  TerminalCommandPreset,
+  ThemeMode,
 } from './types/electron';
 import { NavTab, Sidebar } from './components/Sidebar';
+import { CommandPaletteModal } from './components/CommandPaletteModal';
+import { useToast } from './components/ToastProvider';
 import { DashboardView } from './components/DashboardView';
 import { SearchView } from './components/SearchView';
 import { MediaGalleryView } from './components/MediaGalleryView';
@@ -120,10 +129,13 @@ const FALLBACK_SETTINGS: AppSettings = {
   whitelistPaths: [],
   customCleanerRules: [],
   customTerminalCommands: [],
+  globalShortcutsEnabled: true,
+  screenshotDir: '',
 };
 
 export function App() {
   const isMac = window.tidyApi?.platform === 'darwin';
+  const toast = useToast();
 
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
   const [visitedTabs, setVisitedTabs] = useState<Set<NavTab>>(() => new Set<NavTab>(['dashboard']));
@@ -131,8 +143,11 @@ export function App() {
   const [cpuHistory, setCpuHistory] = useState<number[]>([]);
   const [ramHistory, setRamHistory] = useState<number[]>([]);
   const [quickDirs, setQuickDirs] = useState<QuickDirectory[]>([]);
+  const [terminalPresets, setTerminalPresets] = useState<TerminalCommandPreset[]>([]);
   const [settings, setSettings] = useState<AppSettings>(FALLBACK_SETTINGS);
   const [analyzerTarget, setAnalyzerTarget] = useState<string>('');
+  const [paletteOpen, setPaletteOpen] = useState<boolean>(false);
+  const [pinnedCount, setPinnedCount] = useState<number>(0);
   const [terminalLaunchRequest, setTerminalLaunchRequest] =
     useState<TerminalLaunchRequest | null>(null);
   const terminalReqSeqRef = useRef<number>(0);
@@ -227,6 +242,8 @@ export function App() {
 
     void window.tidyApi.getQuickDirectories().then(setQuickDirs);
     void window.tidyApi.getSettings().then(setSettings);
+    void window.tidyApi.terminalGetPresets().then(setTerminalPresets).catch(() => {});
+    void window.tidyApi.getPinnedImageCount().then(setPinnedCount).catch(() => {});
 
     const unsubscribe = window.tidyApi.onNavigate((tab) => {
       if (tab in TAB_META) {
@@ -238,10 +255,43 @@ export function App() {
       setSettings(next);
     });
 
+    const unsubPalette = window.tidyApi.onOpenCommandPalette(() => {
+      setPaletteOpen(true);
+    });
+
+    const unsubPinCount = window.tidyApi.onPinCountChanged((count) => {
+      setPinnedCount(count);
+    });
+
+    const unsubScreenshot = window.tidyApi.onScreenshotDone((res) => {
+      if (!res.ok) return;
+      const actions: Array<{ label: string; onClick: () => void }> = [];
+      if (res.filePath && !res.pinnedId) {
+        const fp = res.filePath;
+        actions.push({
+          label: '悬浮贴图',
+          onClick: () => void window.tidyApi.pinImageFromFile(fp),
+        });
+      }
+      if (res.filePath) {
+        const fp = res.filePath;
+        actions.push({
+          label: '定位',
+          onClick: () => void window.tidyApi.showItemInFolder(fp),
+        });
+      }
+      toast.success(res.message || '截图已完成', { actions });
+    });
+
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      const lower = e.key.toLowerCase();
+      if ((e.metaKey || e.ctrlKey) && lower === 'k') {
         e.preventDefault();
+        setPaletteOpen(false);
         selectTab('search');
+      } else if ((e.metaKey || e.ctrlKey) && lower === 'p') {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -250,9 +300,12 @@ export function App() {
       unsubSnapshot();
       unsubscribe();
       unsubSettings();
+      unsubPalette();
+      unsubPinCount();
+      unsubScreenshot();
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [applySnapshot, fetchSnapshot, selectTab]);
+  }, [applySnapshot, fetchSnapshot, selectTab, toast]);
 
   const handleSaveSettings = async (next: AppSettings) => {
     const saved = await window.tidyApi.saveSettings(next);
@@ -301,6 +354,55 @@ export function App() {
     setTerminalLaunchRequest(null);
   }, []);
 
+  const handleScreenshot = useCallback(
+    async (mode: ScreenshotMode, pin: boolean) => {
+      const res = await window.tidyApi.captureScreenshot({
+        mode,
+        pin,
+        hideMainWindow: true,
+      });
+      if (!res.ok && !res.canceled) {
+        toast.error(res.message || '截图失败');
+      }
+    },
+    [toast]
+  );
+
+  const handlePinClipboard = useCallback(async () => {
+    const res = await window.tidyApi.pinImageFromClipboard();
+    if (res.ok) {
+      toast.success('已将剪贴板图片悬浮贴屏');
+    } else {
+      toast.warning(res.message || '剪贴板中当前没有图片');
+    }
+  }, [toast]);
+
+  const handleCloseAllPins = useCallback(async () => {
+    const closed = await window.tidyApi.closeAllPinnedImages();
+    if (closed > 0) {
+      toast.info(`已关闭 ${closed} 张悬浮贴图`);
+    }
+  }, [toast]);
+
+  const handleRunQuickAction = useCallback(
+    async (kind: QuickActionKind) => {
+      const res = await window.tidyApi.runQuickAction(kind);
+      if (res.ok) {
+        toast.success(res.message);
+      } else {
+        toast.error(res.message);
+      }
+    },
+    [toast]
+  );
+
+  const handleSwitchTheme = useCallback(
+    (theme: ThemeMode) => {
+      void handleSaveSettings({ ...settings, theme });
+    },
+    [settings]
+  );
+
   const currentMeta = TAB_META[activeTab];
   const themeTooltip =
     settings.theme === 'dev'
@@ -335,19 +437,37 @@ export function App() {
           </div>
 
           <div className="topbar-actions no-drag">
-            {activeTab !== 'search' && (
-              <button
-                type="button"
-                className="topbar-search-trigger"
-                title={`快速查找本地文件 (${isMac ? '⌘K' : 'Ctrl+K'})`}
-                aria-label="快速查找本地文件"
-                onClick={() => selectTab('search')}
-              >
-                <Search size={13} />
-                <span>快速查找</span>
-                <kbd className="topbar-kbd">{isMac ? '⌘K' : 'Ctrl+K'}</kbd>
-              </button>
-            )}
+            <button
+              type="button"
+              className="topbar-search-trigger"
+              title={`快捷键命令面板 (${isMac ? '⌘P / ⌥⌘P' : 'Ctrl+P / Alt+Ctrl+P'})`}
+              aria-label="打开命令面板"
+              onClick={() => setPaletteOpen(true)}
+            >
+              <Command size={13} />
+              <span>命令面板</span>
+              <kbd className="topbar-kbd">{isMac ? '⌘P' : 'Ctrl+P'}</kbd>
+            </button>
+
+            <button
+              type="button"
+              className={`topbar-pet-btn ${pinnedCount > 0 ? 'active' : ''}`}
+              title={`区域截图并悬浮贴图 (${isMac ? '⌥⌘F' : 'Alt+Ctrl+F'})`}
+              onClick={() => void handleScreenshot('area', true)}
+            >
+              <Pin size={13} />
+              <span>{pinnedCount > 0 ? `贴图 ${pinnedCount}` : '截图悬浮'}</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon"
+              title={`区域截图 (${isMac ? '⌥⌘S' : 'Alt+Ctrl+S'})`}
+              aria-label="区域截图"
+              onClick={() => void handleScreenshot('area', false)}
+            >
+              <Camera size={15} />
+            </button>
 
             <button
               type="button"
@@ -575,6 +695,24 @@ export function App() {
           </div>
         </div>
       </main>
+
+      <CommandPaletteModal
+        open={paletteOpen}
+        isMac={isMac}
+        settings={settings}
+        quickDirs={quickDirs}
+        terminalPresets={terminalPresets}
+        pinnedCount={pinnedCount}
+        onClose={() => setPaletteOpen(false)}
+        onSelectTab={selectTab}
+        onScreenshot={(mode, pin) => void handleScreenshot(mode, pin)}
+        onPinClipboard={() => void handlePinClipboard()}
+        onCloseAllPins={() => void handleCloseAllPins()}
+        onRunQuickAction={(kind) => void handleRunQuickAction(kind)}
+        onSwitchTheme={handleSwitchTheme}
+        onTogglePet={() => void window.tidyApi.toggleDesktopPet()}
+        onOpenInTerminal={handleOpenInTerminal}
+      />
     </div>
   );
 }

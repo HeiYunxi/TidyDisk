@@ -28,8 +28,13 @@ import type {
   OrganizeRuleConfig,
   OrganizeUndoResult,
   PingResult,
+  PinnedImageData,
   ProcessSnapshot,
+  QuickActionKind,
+  QuickActionResult,
   QuickDirectory,
+  ScreenshotOptions,
+  ScreenshotResult,
   StartupItem,
   StartupToggleResult,
   SystemSnapshot,
@@ -112,7 +117,33 @@ export interface TidyApi {
   getPetPosition: () => Promise<{ x: number; y: number } | null>;
   setPetPosition: (x: number, y: number) => Promise<void>;
   snapPetToEdge: () => Promise<{ x: number; y: number } | null>;
+  captureScreenshot: (options: ScreenshotOptions) => Promise<ScreenshotResult>;
+  runQuickAction: (kind: QuickActionKind) => Promise<QuickActionResult>;
+  pinImageFromFile: (
+    filePath: string
+  ) => Promise<{ ok: boolean; pinId?: string; width?: number; height?: number; message?: string }>;
+  pinImageFromClipboard: () => Promise<{
+    ok: boolean;
+    pinId?: string;
+    width?: number;
+    height?: number;
+    message?: string;
+  }>;
+  getPinnedImageData: (pinId: string) => Promise<PinnedImageData | null>;
+  resizePinnedImage: (pinId: string, zoom: number) => Promise<{ ok: boolean; zoom: number }>;
+  setPinnedImageOpacity: (pinId: string, opacity: number) => Promise<{ ok: boolean; opacity: number }>;
+  copyPinnedImage: (pinId: string) => Promise<boolean>;
+  savePinnedImageAs: (
+    pinId: string
+  ) => Promise<{ ok: boolean; filePath?: string; canceled?: boolean }>;
+  closePinnedImage: (pinId: string) => Promise<boolean>;
+  closeAllPinnedImages: () => Promise<number>;
+  getPinnedImageCount: () => Promise<number>;
+  showPinnedContextMenu: (pinId: string) => Promise<void>;
   onNavigate: (callback: (tab: string) => void) => () => void;
+  onOpenCommandPalette: (callback: () => void) => () => void;
+  onScreenshotDone: (callback: (result: ScreenshotResult) => void) => () => void;
+  onPinCountChanged: (callback: (count: number) => void) => () => void;
   onSettingsChanged: (callback: (settings: AppSettings) => void) => () => void;
   onWatcherStatus: (callback: (status: WatchStatus) => void) => () => void;
   onSystemSnapshot: (callback: (snap: SystemSnapshot) => void) => () => void;
@@ -186,10 +217,38 @@ const tidyApi: TidyApi = {
   getPetPosition: () => ipcRenderer.invoke('pet:getPosition'),
   setPetPosition: (x, y) => ipcRenderer.invoke('pet:setPosition', x, y),
   snapPetToEdge: () => ipcRenderer.invoke('pet:snapToEdge'),
+  captureScreenshot: (options) => ipcRenderer.invoke('quickAction:screenshot', options),
+  runQuickAction: (kind) => ipcRenderer.invoke('quickAction:run', kind),
+  pinImageFromFile: (filePath) => ipcRenderer.invoke('pin:fromFile', filePath),
+  pinImageFromClipboard: () => ipcRenderer.invoke('pin:fromClipboard'),
+  getPinnedImageData: (pinId) => ipcRenderer.invoke('pin:getData', pinId),
+  resizePinnedImage: (pinId, zoom) => ipcRenderer.invoke('pin:resize', pinId, zoom),
+  setPinnedImageOpacity: (pinId, opacity) => ipcRenderer.invoke('pin:setOpacity', pinId, opacity),
+  copyPinnedImage: (pinId) => ipcRenderer.invoke('pin:copy', pinId),
+  savePinnedImageAs: (pinId) => ipcRenderer.invoke('pin:saveAs', pinId),
+  closePinnedImage: (pinId) => ipcRenderer.invoke('pin:close', pinId),
+  closeAllPinnedImages: () => ipcRenderer.invoke('pin:closeAll'),
+  getPinnedImageCount: () => ipcRenderer.invoke('pin:count'),
+  showPinnedContextMenu: (pinId) => ipcRenderer.invoke('pin:contextMenu', pinId),
   onNavigate: (callback) => {
     const handler = (_event: Electron.IpcRendererEvent, tab: string) => callback(tab);
     ipcRenderer.on('app:navigate', handler);
     return () => ipcRenderer.removeListener('app:navigate', handler);
+  },
+  onOpenCommandPalette: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on('app:openCommandPalette', handler);
+    return () => ipcRenderer.removeListener('app:openCommandPalette', handler);
+  },
+  onScreenshotDone: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, res: ScreenshotResult) => callback(res);
+    ipcRenderer.on('quickAction:screenshotDone', handler);
+    return () => ipcRenderer.removeListener('quickAction:screenshotDone', handler);
+  },
+  onPinCountChanged: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, count: number) => callback(count);
+    ipcRenderer.on('pin:countChanged', handler);
+    return () => ipcRenderer.removeListener('pin:countChanged', handler);
   },
   onSettingsChanged: (callback) => {
     const handler = (_event: Electron.IpcRendererEvent, next: AppSettings) => callback(next);

@@ -1,7 +1,9 @@
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
+  globalShortcut,
   ipcMain,
   Menu,
   nativeImage,
@@ -57,6 +59,15 @@ import {
   toggleStartupItem,
 } from './core/appManagerService';
 import {
+  buildScreenshotFileName,
+  captureMacScreenshot,
+  captureWindowsFullScreenshot,
+  computePinnedWindowBounds,
+  computeScaledPinSize,
+  resolveScreenshotDir,
+  runSystemQuickAction,
+} from './core/quickActionService';
+import {
   AIConnectionTestResult,
   AIProviderConfig,
   AppSettings,
@@ -68,6 +79,10 @@ import {
   OrganizePlan,
   OrganizeRuleConfig,
   PetSkin,
+  PinnedImageData,
+  QuickActionKind,
+  ScreenshotOptions,
+  ScreenshotResult,
   StartupItem,
   SystemSnapshot,
   WatchOrganizeConfig,
@@ -85,6 +100,19 @@ let petMoveTimer: NodeJS.Timeout | null = null;
 let isQuitting = false;
 let currentSettings: AppSettings = { ...DEFAULT_SETTINGS };
 let lastWatcherStatusKey = '';
+let screenshotInProgress = false;
+let pinIdSeq = 0;
+
+interface PinnedWindowEntry {
+  win: BrowserWindow;
+  data: PinnedImageData;
+  baseWidth: number;
+  baseHeight: number;
+  zoom: number;
+  opacity: number;
+}
+
+const pinnedWindows = new Map<string, PinnedWindowEntry>();
 
 let historyStore: OrganizeHistoryStore;
 let cleanupHistoryStore: CleanupHistoryStore;
@@ -297,6 +325,397 @@ function showAndFocusWindow(navigateTab?: string): void {
   if (navigateTab) {
     mainWindow.webContents.send('app:navigate', navigateTab);
   }
+}
+
+function openCommandPaletteInMain(): void {
+  const wasCreated = !mainWindow || mainWindow.isDestroyed();
+  showAndFocusWindow();
+  if (!mainWindow) return;
+  const trigger = () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('app:openCommandPalette');
+    }
+  };
+  if (wasCreated) {
+    mainWindow.webContents.once('did-finish-load', trigger);
+  } else {
+    trigger();
+  }
+}
+
+function pinWindowOnTop(win: BrowserWindow): void {
+  if (win.isDestroyed()) return;
+  if (process.platform === 'darwin') {
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    win.setAlwaysOnTop(true, 'screen-saver', 1);
+  } else {
+    win.setAlwaysOnTop(true, 'screen-saver');
+  }
+}
+
+function broadcastPinCount(): void {
+  const count = pinnedWindows.size;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('pin:countChanged', count);
+  }
+}
+
+function createPinnedImageWindow(
+  image: Electron.NativeImage,
+  filePath?: string
+): { ok: boolean; pinId?: string; width?: number; height?: number; message?: string } {
+  if (!image || image.isEmpty()) {
+    return { ok: false, message: '图片数据为空，无法悬浮贴图' };
+  }
+
+  const size = image.getSize();
+  const naturalWidth = Math.max(1, size.width);
+  const naturalHeight = Math.max(1, size.height);
+
+  const cursor = screen.getCursorScreenPoint();
+  const display = screen.getDisplayNearestPoint(cursor);
+  const bounds = computePinnedWindowBounds(
+    naturalWidth,
+    naturalHeight,
+    display.workArea,
+    display.scaleFactor || 1,
+    pinnedWindows.size
+  );
+
+  const pinId = `pin-${Date.now()}-${++pinIdSeq}`;
+  const dataUrl = image.toDataURL();
+
+  const pinData: PinnedImageData = {
+    pinId,
+    dataUrl,
+    filePath,
+    naturalWidth,
+    naturalHeight,
+    logicalWidth: bounds.logicalWidth,
+    logicalHeight: bounds.logicalHeight,
+    createdAt: Date.now(),
+  };
+
+  const win = new BrowserWindow({
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    frame: false,
+    transparent: false,
+    resizable: false,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    hasShadow: true,
+    backgroundColor: '#0b1220',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+
+  pinWindowOnTop(win);
+
+  const entry: PinnedWindowEntry = {
+    win,
+    data: pinData,
+    baseWidth: bounds.logicalWidth,
+    baseHeight: bounds.logicalHeight,
+    zoom: 1,
+    opacity: 1,
+  };
+  pinnedWindows.set(pinId, entry);
+
+  win.on('closed', () => {
+    pinnedWindows.delete(pinId);
+    broadcastPinCount();
+    refreshTrayUI();
+  });
+
+  const devServerUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devServerUrl) {
+    void win.loadURL(`${devServerUrl}#pin=${encodeURIComponent(pinId)}`);
+  } else {
+    void win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), {
+      hash: `pin=${encodeURIComponent(pinId)}`,
+    });
+  }
+
+  broadcastPinCount();
+  refreshTrayUI();
+  return { ok: true, pinId, width: naturalWidth, height: naturalHeight };
+}
+
+function pinImageFromFile(filePath: string): {
+  ok: boolean;
+  pinId?: string;
+  width?: number;
+  height?: number;
+  message?: string;
+} {
+  try {
+    if (!filePath || !fs.existsSync(filePath)) {
+      return { ok: false, message: '图片文件不存在' };
+    }
+    const img = nativeImage.createFromPath(filePath);
+    if (img.isEmpty()) {
+      return { ok: false, message: '无法读取该图片文件' };
+    }
+    return createPinnedImageWindow(img, filePath);
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+function pinImageFromClipboard(): {
+  ok: boolean;
+  pinId?: string;
+  width?: number;
+  height?: number;
+  message?: string;
+} {
+  try {
+    const img = clipboard.readImage();
+    if (!img || img.isEmpty()) {
+      return { ok: false, message: '剪贴板中当前没有图片' };
+    }
+    return createPinnedImageWindow(img);
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+function closePinWindow(pinId: string): boolean {
+  const entry = pinnedWindows.get(pinId);
+  if (!entry) return false;
+  if (!entry.win.isDestroyed()) {
+    entry.win.close();
+  }
+  pinnedWindows.delete(pinId);
+  broadcastPinCount();
+  refreshTrayUI();
+  return true;
+}
+
+function closeAllPinWindows(): number {
+  const count = pinnedWindows.size;
+  for (const entry of Array.from(pinnedWindows.values())) {
+    if (!entry.win.isDestroyed()) {
+      entry.win.close();
+    }
+  }
+  pinnedWindows.clear();
+  broadcastPinCount();
+  refreshTrayUI();
+  return count;
+}
+
+function resizePinWindow(pinId: string, nextZoom: number): { ok: boolean; zoom: number } {
+  const entry = pinnedWindows.get(pinId);
+  if (!entry || entry.win.isDestroyed()) return { ok: false, zoom: 1 };
+  const bounds = entry.win.getBounds();
+  const display = screen.getDisplayMatching(bounds);
+  const scaled = computeScaledPinSize(entry.baseWidth, entry.baseHeight, nextZoom, display.workArea);
+  const centerX = bounds.x + bounds.width / 2;
+  const centerY = bounds.y + bounds.height / 2;
+  const newX = Math.max(
+    display.workArea.x,
+    Math.min(display.workArea.x + display.workArea.width - scaled.width, Math.round(centerX - scaled.width / 2))
+  );
+  const newY = Math.max(
+    display.workArea.y,
+    Math.min(display.workArea.y + display.workArea.height - scaled.height, Math.round(centerY - scaled.height / 2))
+  );
+  entry.zoom = scaled.zoom;
+  entry.win.setBounds({ x: newX, y: newY, width: scaled.width, height: scaled.height });
+  return { ok: true, zoom: scaled.zoom };
+}
+
+function setPinWindowOpacity(pinId: string, opacity: number): { ok: boolean; opacity: number } {
+  const entry = pinnedWindows.get(pinId);
+  if (!entry || entry.win.isDestroyed()) return { ok: false, opacity: 1 };
+  const clamped = Math.min(1, Math.max(0.25, Math.round(opacity * 100) / 100));
+  entry.opacity = clamped;
+  entry.win.setOpacity(clamped);
+  return { ok: true, opacity: clamped };
+}
+
+function copyPinImageToClipboard(pinId: string): boolean {
+  const entry = pinnedWindows.get(pinId);
+  if (!entry) return false;
+  const img = nativeImage.createFromDataURL(entry.data.dataUrl);
+  if (img.isEmpty()) return false;
+  clipboard.writeImage(img);
+  return true;
+}
+
+async function savePinImageAsFile(pinId: string): Promise<{ ok: boolean; filePath?: string; canceled?: boolean }> {
+  const entry = pinnedWindows.get(pinId);
+  if (!entry) return { ok: false };
+  const defaultDir = resolveScreenshotDir(currentSettings.screenshotDir);
+  await fs.promises.mkdir(defaultDir, { recursive: true }).catch(() => undefined);
+  const defaultPath = entry.data.filePath || path.join(defaultDir, buildScreenshotFileName('area'));
+  const result = await dialog.showSaveDialog(entry.win.isDestroyed() ? undefined! : entry.win, {
+    title: '保存悬浮截图',
+    defaultPath,
+    filters: [{ name: 'PNG 图片', extensions: ['png'] }],
+  });
+  if (result.canceled || !result.filePath) {
+    return { ok: false, canceled: true };
+  }
+  const img = nativeImage.createFromDataURL(entry.data.dataUrl);
+  await fs.promises.writeFile(result.filePath, img.toPNG());
+  entry.data.filePath = result.filePath;
+  return { ok: true, filePath: result.filePath };
+}
+
+async function waitForWindowsClipboardImage(
+  previousPng: Buffer,
+  timeoutMs = 25_000
+): Promise<Electron.NativeImage | null> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 350));
+    const current = clipboard.readImage();
+    if (!current.isEmpty()) {
+      const png = current.toPNG();
+      if (png.length > 64 && !png.equals(previousPng)) {
+        return current;
+      }
+    }
+  }
+  return null;
+}
+
+async function performScreenshot(options: ScreenshotOptions): Promise<ScreenshotResult> {
+  if (screenshotInProgress) {
+    return { ok: false, message: '已有截图正在进行中' };
+  }
+  screenshotInProgress = true;
+  const mode = options.mode || 'area';
+  const shouldHideMain =
+    Boolean(options.hideMainWindow) &&
+    Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized());
+
+  try {
+    if (shouldHideMain && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.hide();
+      await new Promise((r) => setTimeout(r, 200));
+    }
+
+    const dir = resolveScreenshotDir(currentSettings.screenshotDir);
+    const outputPath = path.join(dir, buildScreenshotFileName(mode));
+    await fs.promises.mkdir(dir, { recursive: true });
+
+    let capturedImage: Electron.NativeImage | null = null;
+
+    if (process.platform === 'darwin') {
+      const res = await captureMacScreenshot(mode, outputPath);
+      if (!res.ok) {
+        return { ok: false, canceled: res.canceled, message: res.message || '已取消截图' };
+      }
+      capturedImage = nativeImage.createFromPath(outputPath);
+    } else if (process.platform === 'win32') {
+      if (mode === 'full') {
+        const res = await captureWindowsFullScreenshot(outputPath);
+        if (!res.ok) {
+          return { ok: false, message: res.message || '全屏截图失败' };
+        }
+        capturedImage = nativeImage.createFromPath(outputPath);
+      } else {
+        const prevImg = clipboard.readImage();
+        const prevPng = prevImg.isEmpty() ? Buffer.alloc(0) : prevImg.toPNG();
+        await shell.openExternal('ms-screenclip:');
+        const nextImg = await waitForWindowsClipboardImage(prevPng, 25_000);
+        if (!nextImg) {
+          return { ok: false, canceled: true, message: '未捕获到新截图' };
+        }
+        await fs.promises.writeFile(outputPath, nextImg.toPNG());
+        capturedImage = nextImg;
+      }
+    } else {
+      return { ok: false, message: '当前操作系统暂不支持内置截图' };
+    }
+
+    if (!capturedImage || capturedImage.isEmpty()) {
+      return { ok: false, message: '截图读取失败' };
+    }
+
+    clipboard.writeImage(capturedImage);
+    const imgSize = capturedImage.getSize();
+    let pinnedId: string | undefined;
+
+    if (options.pin) {
+      const pinRes = createPinnedImageWindow(capturedImage, outputPath);
+      if (pinRes.ok) {
+        pinnedId = pinRes.pinId;
+      }
+    }
+
+    const finalResult: ScreenshotResult = {
+      ok: true,
+      filePath: outputPath,
+      copiedToClipboard: true,
+      pinnedId,
+      width: imgSize.width,
+      height: imgSize.height,
+      message: options.pin
+        ? '已截图并悬浮贴图（同时复制到剪贴板）'
+        : '截图已保存并复制到剪贴板',
+    };
+
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('quickAction:screenshotDone', finalResult);
+    }
+
+    return finalResult;
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+  } finally {
+    screenshotInProgress = false;
+    if (shouldHideMain && !options.pin && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.show();
+    }
+  }
+}
+
+function syncGlobalShortcuts(): void {
+  try {
+    globalShortcut.unregisterAll();
+  } catch {
+    // Ignore when app is not ready
+  }
+  if (currentSettings.globalShortcutsEnabled === false) return;
+
+  const tryRegister = (accelerator: string, handler: () => void) => {
+    try {
+      globalShortcut.register(accelerator, handler);
+    } catch {
+      // Ignore conflict with another app silently
+    }
+  };
+
+  tryRegister('CommandOrControl+Alt+P', () => {
+    openCommandPaletteInMain();
+  });
+
+  tryRegister('CommandOrControl+Alt+S', () => {
+    const focused = Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused());
+    void performScreenshot({ mode: 'area', pin: false, hideMainWindow: focused });
+  });
+
+  tryRegister('CommandOrControl+Alt+F', () => {
+    const focused = Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused());
+    void performScreenshot({ mode: 'area', pin: true, hideMainWindow: focused });
+  });
+
+  tryRegister('CommandOrControl+Alt+V', () => {
+    pinImageFromClipboard();
+  });
 }
 
 function getValidPetPosition(skin: PetSkin = currentSettings.petSkin): { x: number; y: number } {
@@ -513,6 +932,33 @@ function updateTrayFromSnapshot(snap: SystemSnapshot): void {
       },
       { type: 'separator' },
       { label: '打开 TidyDisk 主界面', click: () => showAndFocusWindow('dashboard') },
+      { label: '命令面板 (⌘P)', click: () => openCommandPaletteInMain() },
+      { type: 'separator' },
+      {
+        label: '区域截图',
+        click: () => void performScreenshot({ mode: 'area', pin: false, hideMainWindow: false }),
+      },
+      {
+        label: '区域截图并悬浮贴图',
+        click: () => void performScreenshot({ mode: 'area', pin: true, hideMainWindow: false }),
+      },
+      {
+        label: '剪贴板图片悬浮贴图',
+        click: () => {
+          pinImageFromClipboard();
+        },
+      },
+      ...(pinnedWindows.size > 0
+        ? [
+            {
+              label: `关闭全部悬浮贴图 (${pinnedWindows.size})`,
+              click: () => {
+                closeAllPinWindows();
+              },
+            },
+          ]
+        : []),
+      { type: 'separator' },
       { label: '快速查找文件', click: () => showAndFocusWindow('search') },
       { label: '打开画廊', click: () => showAndFocusWindow('media') },
       { label: '网络诊断', click: () => showAndFocusWindow('network') },
@@ -920,7 +1366,17 @@ function registerIpcHandlers(): void {
       customTerminalCommands: Array.isArray(next.customTerminalCommands)
         ? next.customTerminalCommands
         : currentSettings.customTerminalCommands || [],
+      globalShortcutsEnabled:
+        typeof next.globalShortcutsEnabled === 'boolean'
+          ? next.globalShortcutsEnabled
+          : currentSettings.globalShortcutsEnabled ?? true,
+      screenshotDir:
+        typeof next.screenshotDir === 'string'
+          ? next.screenshotDir
+          : currentSettings.screenshotDir || '',
     });
+
+    syncGlobalShortcuts();
 
     if (prevPet !== currentSettings.showDesktopPet) {
       if (currentSettings.showDesktopPet) {
@@ -1146,6 +1602,33 @@ function registerIpcHandlers(): void {
     };
     const menu = Menu.buildFromTemplate([
       { label: '打开 TidyDisk 主界面', click: () => showAndFocusWindow('dashboard') },
+      { label: '命令面板 (⌘P)', click: () => openCommandPaletteInMain() },
+      { type: 'separator' },
+      {
+        label: '区域截图',
+        click: () => void performScreenshot({ mode: 'area', pin: false, hideMainWindow: false }),
+      },
+      {
+        label: '区域截图并悬浮贴图',
+        click: () => void performScreenshot({ mode: 'area', pin: true, hideMainWindow: false }),
+      },
+      {
+        label: '剪贴板图片悬浮贴图',
+        click: () => {
+          pinImageFromClipboard();
+        },
+      },
+      ...(pinnedWindows.size > 0
+        ? [
+            {
+              label: `关闭全部悬浮贴图 (${pinnedWindows.size})`,
+              click: () => {
+                closeAllPinWindows();
+              },
+            },
+          ]
+        : []),
+      { type: 'separator' },
       { label: '快速查找文件', click: () => showAndFocusWindow('search') },
       { label: '打开画廊', click: () => showAndFocusWindow('media') },
       { label: '网络诊断', click: () => showAndFocusWindow('network') },
@@ -1244,6 +1727,64 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('shell:openPath', (_e, targetPath: string) => shell.openPath(targetPath));
+
+  // Quick Actions & Floating Pinned Screenshots
+  ipcMain.handle('quickAction:screenshot', (_e, options: ScreenshotOptions) =>
+    performScreenshot(options || { mode: 'area' })
+  );
+  ipcMain.handle('quickAction:run', (_e, kind: QuickActionKind) =>
+    runSystemQuickAction(kind, {
+      screenshotDir: currentSettings.screenshotDir,
+      copyText: (text) => clipboard.writeText(text),
+      openPath: (targetPath) => shell.openPath(targetPath),
+    })
+  );
+  ipcMain.handle('pin:fromFile', (_e, filePath: string) => pinImageFromFile(filePath));
+  ipcMain.handle('pin:fromClipboard', () => pinImageFromClipboard());
+  ipcMain.handle('pin:getData', (_e, pinId: string) => pinnedWindows.get(pinId)?.data ?? null);
+  ipcMain.handle('pin:resize', (_e, pinId: string, zoom: number) => resizePinWindow(pinId, zoom));
+  ipcMain.handle('pin:setOpacity', (_e, pinId: string, opacity: number) =>
+    setPinWindowOpacity(pinId, opacity)
+  );
+  ipcMain.handle('pin:copy', (_e, pinId: string) => copyPinImageToClipboard(pinId));
+  ipcMain.handle('pin:saveAs', (_e, pinId: string) => savePinImageAsFile(pinId));
+  ipcMain.handle('pin:close', (_e, pinId: string) => closePinWindow(pinId));
+  ipcMain.handle('pin:closeAll', () => closeAllPinWindows());
+  ipcMain.handle('pin:count', () => pinnedWindows.size);
+  ipcMain.handle('pin:contextMenu', (_e, pinId: string) => {
+    const entry = pinnedWindows.get(pinId);
+    if (!entry || entry.win.isDestroyed()) return;
+    const menu = Menu.buildFromTemplate([
+      { label: '复制图片 (⌘C)', click: () => copyPinImageToClipboard(pinId) },
+      { label: '另存为 PNG...', click: () => void savePinImageAsFile(pinId) },
+      ...(entry.data.filePath
+        ? [
+            {
+              label: '在访达/文件夹中显示',
+              click: () => {
+                if (entry.data.filePath) shell.showItemInFolder(entry.data.filePath);
+              },
+            },
+          ]
+        : []),
+      { type: 'separator' },
+      { label: '还原 100% 大小', click: () => resizePinWindow(pinId, 1) },
+      {
+        label: '透明度',
+        submenu: [
+          { label: '100%', type: 'radio', checked: entry.opacity >= 0.95, click: () => setPinWindowOpacity(pinId, 1) },
+          { label: '75%', type: 'radio', checked: entry.opacity >= 0.6 && entry.opacity < 0.95, click: () => setPinWindowOpacity(pinId, 0.75) },
+          { label: '45%', type: 'radio', checked: entry.opacity < 0.6, click: () => setPinWindowOpacity(pinId, 0.45) },
+        ],
+      },
+      { type: 'separator' },
+      { label: '关闭此贴图 (Esc)', click: () => closePinWindow(pinId) },
+      ...(pinnedWindows.size > 1
+        ? [{ label: `关闭全部贴图 (${pinnedWindows.size})`, click: () => closeAllPinWindows() }]
+        : []),
+    ]);
+    menu.popup({ window: entry.win });
+  });
 }
 
 app.whenReady().then(async () => {
@@ -1309,6 +1850,7 @@ app.whenReady().then(async () => {
   registerIpcHandlers();
   createWindow();
   setupTray();
+  syncGlobalShortcuts();
 
   if (currentSettings.showDesktopPet) {
     createPetWindow();
@@ -1329,6 +1871,17 @@ app.whenReady().then(async () => {
 
 app.on('before-quit', () => {
   isQuitting = true;
+  try {
+    globalShortcut.unregisterAll();
+  } catch {
+    // Ignore
+  }
+  for (const entry of Array.from(pinnedWindows.values())) {
+    if (!entry.win.isDestroyed()) {
+      entry.win.destroy();
+    }
+  }
+  pinnedWindows.clear();
   watcherService?.stop();
   terminalService?.killAll();
   if (telemetryTimer) {
