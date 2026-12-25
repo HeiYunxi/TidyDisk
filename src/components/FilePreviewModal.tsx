@@ -9,6 +9,7 @@ import {
   Maximize2,
   Minimize2,
   Music,
+  Pin,
   RefreshCw,
   Trash2,
   X,
@@ -206,20 +207,39 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
 
           <div className="row" style={{ gap: 6, flexShrink: 0 }}>
             {info?.kind === 'image' && (
-              <button
-                type="button"
-                className="btn btn-sm"
-                style={LIGHTBOX_BTN_STYLE}
-                title={zoomed ? '适应窗口' : '查看原图比例'}
-                onClick={() => setZoomed((z) => !z)}
-              >
-                {zoomed ? (
-                  <Minimize2 size={14} aria-hidden="true" />
-                ) : (
-                  <Maximize2 size={14} aria-hidden="true" />
-                )}
-                {zoomed ? '适应' : '原图'}
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={LIGHTBOX_BTN_STYLE}
+                  title="悬浮贴图到屏幕最前端"
+                  onClick={async () => {
+                    const res = await window.tidyApi.pinImageFromFile(info.path);
+                    if (res.ok) {
+                      toast.success('已悬浮贴图到屏幕');
+                    } else {
+                      toast.error(res.message || '悬浮贴图失败');
+                    }
+                  }}
+                >
+                  <Pin size={14} aria-hidden="true" />
+                  悬浮贴图
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={LIGHTBOX_BTN_STYLE}
+                  title={zoomed ? '适应窗口' : '查看原图比例'}
+                  onClick={() => setZoomed((z) => !z)}
+                >
+                  {zoomed ? (
+                    <Minimize2 size={14} aria-hidden="true" />
+                  ) : (
+                    <Maximize2 size={14} aria-hidden="true" />
+                  )}
+                  {zoomed ? '适应' : '原图'}
+                </button>
+              </>
             )}
             <button
               type="button"

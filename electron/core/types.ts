@@ -323,6 +323,8 @@ export interface AppSettings {
   whitelistPaths: string[];
   customCleanerRules: CleanerRule[];
   customTerminalCommands?: TerminalCommandPreset[];
+  globalShortcutsEnabled?: boolean;
+  screenshotDir?: string;
 }
 
 export interface QuickDirectory {
@@ -663,4 +665,47 @@ export interface StartupToggleResult {
   ok: boolean;
   enabled: boolean;
   message?: string;
+}
+
+export type ScreenshotMode = 'area' | 'full' | 'window';
+
+export interface ScreenshotOptions {
+  mode: ScreenshotMode;
+  pin?: boolean;
+  hideMainWindow?: boolean;
+}
+
+export interface ScreenshotResult {
+  ok: boolean;
+  canceled?: boolean;
+  filePath?: string;
+  copiedToClipboard?: boolean;
+  pinnedId?: string;
+  width?: number;
+  height?: number;
+  message?: string;
+}
+
+export type QuickActionKind =
+  | 'copy-ip'
+  | 'flush-dns'
+  | 'toggle-hidden-files'
+  | 'lock-screen'
+  | 'open-screenshots-dir';
+
+export interface QuickActionResult {
+  ok: boolean;
+  message: string;
+  detail?: string;
+}
+
+export interface PinnedImageData {
+  pinId: string;
+  dataUrl: string;
+  filePath?: string;
+  naturalWidth: number;
+  naturalHeight: number;
+  logicalWidth: number;
+  logicalHeight: number;
+  createdAt: number;
 }

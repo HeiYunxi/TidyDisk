@@ -71,6 +71,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   whitelistPaths: [],
   customCleanerRules: [],
   customTerminalCommands: [],
+  globalShortcutsEnabled: true,
+  screenshotDir: '',
 };
 
 const VALID_TERMINAL_CATEGORIES = new Set<TerminalCommandCategory>([
@@ -129,6 +131,14 @@ function normalizeSettings(parsed: Partial<AppSettings>): AppSettings {
       ? parsed.customCleanerRules
       : [],
     customTerminalCommands: normalizeCustomTerminalCommands(parsed.customTerminalCommands),
+    globalShortcutsEnabled:
+      typeof parsed.globalShortcutsEnabled === 'boolean'
+        ? parsed.globalShortcutsEnabled
+        : DEFAULT_SETTINGS.globalShortcutsEnabled,
+    screenshotDir:
+      typeof parsed.screenshotDir === 'string'
+        ? parsed.screenshotDir.trim()
+        : DEFAULT_SETTINGS.screenshotDir,
   };
 }
 

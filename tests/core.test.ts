@@ -40,6 +40,16 @@ import {
   resolveMacAppIcnsPath,
 } from '../electron/core/appIconService';
 import {
+  buildScreenshotFileName,
+  computePinnedWindowBounds,
+  computeScaledPinSize,
+  getDefaultScreenshotDir,
+  getPrimaryLocalIpv4Addresses,
+  resolveScreenshotDir,
+  runSystemQuickAction,
+} from '../electron/core/quickActionService';
+import { matchPaletteQuery } from '../src/components/CommandPaletteModal';
+import {
   deriveStartupDisplayName,
   matchAppLeftoverName,
   parseLaunchAgentPlistJson,
@@ -1788,5 +1798,116 @@ describe('App Manager & Startup Service', () => {
     expect(startupItems[0].name).toBe('OneDrive');
     expect(startupItems[0].enabled).toBe(true);
     expect(startupItems[0].canToggle).toBe(true);
+  });
+});
+
+describe('Quick Actions, Floating Pinned Screenshots & Command Palette', () => {
+  let tmpDir = '';
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tidydisk-qa-test-'));
+  });
+
+  afterEach(() => {
+    if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('builds safe screenshot filenames and resolves default & custom screenshot dirs', () => {
+    const fixedDate = new Date(2026, 11, 25, 13, 15, 9);
+    const name = buildScreenshotFileName('area', fixedDate);
+    expect(name).toMatch(/^TidyDisk_2026-12-25_13-15-09_area_[a-z0-9]+\.png$/);
+
+    expect(resolveScreenshotDir('')).toBe(getDefaultScreenshotDir());
+    expect(resolveScreenshotDir('~/Desktop')).toBe(path.join(os.homedir(), 'Desktop'));
+    expect(resolveScreenshotDir(tmpDir)).toBe(path.resolve(tmpDir));
+  });
+
+  it('computes Retina-aware pinned window bounds, clamps oversized images, and scales cleanly', () => {
+    const workArea = { x: 0, y: 25, width: 1440, height: 875 };
+
+    // 2x Retina screenshot (1200x800 physical -> 600x400 logical)
+    const normal = computePinnedWindowBounds(1200, 800, workArea, 2, 0);
+    expect(normal.width).toBe(600);
+    expect(normal.height).toBe(400);
+    expect(normal.x).toBeGreaterThanOrEqual(workArea.x);
+    expect(normal.y).toBeGreaterThanOrEqual(workArea.y);
+
+    // Staggered second pin offsets cleanly
+    const second = computePinnedWindowBounds(1200, 800, workArea, 2, 1);
+    expect(second.x).toBe(normal.x + 26);
+    expect(second.y).toBe(normal.y + 26);
+
+    // Oversized 4K image clamps inside 82% of workArea preserving ratio
+    const huge = computePinnedWindowBounds(3840, 2160, workArea, 1, 0);
+    expect(huge.width).toBeLessThanOrEqual(Math.round(workArea.width * 0.82) + 1);
+    expect(huge.height).toBeLessThanOrEqual(Math.round(workArea.height * 0.82) + 1);
+
+    // Zoom clamping [0.25, 3]
+    const zoomedOut = computeScaledPinSize(600, 400, 0.05, workArea);
+    expect(zoomedOut.zoom).toBe(0.25);
+    expect(zoomedOut.width).toBe(150);
+
+    const zoomedIn = computeScaledPinSize(600, 400, 5, workArea);
+    expect(zoomedIn.zoom).toBe(3);
+    expect(zoomedIn.width).toBeLessThanOrEqual(Math.round(workArea.width * 0.94));
+  });
+
+  it('supports copy-ip and open-screenshots-dir quick actions safely without shell side-effects', async () => {
+    let copied = '';
+    const ipRes = await runSystemQuickAction('copy-ip', {
+      copyText: (t) => {
+        copied = t;
+      },
+    });
+    const ips = getPrimaryLocalIpv4Addresses();
+    if (ips.length > 0) {
+      expect(ipRes.ok).toBe(true);
+      expect(copied).toBe(ips[0].address);
+    } else {
+      expect(ipRes.ok).toBe(false);
+    }
+
+    const customShotDir = path.join(tmpDir, 'shots');
+    let openedPath = '';
+    const openRes = await runSystemQuickAction('open-screenshots-dir', {
+      screenshotDir: customShotDir,
+      openPath: async (p) => {
+        openedPath = p;
+        return '';
+      },
+    });
+    expect(openRes.ok).toBe(true);
+    expect(fs.existsSync(customShotDir)).toBe(true);
+    expect(openedPath).toBe(customShotDir);
+  });
+
+  it('persists globalShortcutsEnabled and screenshotDir in SettingsStore and matches command palette queries', async () => {
+    const store = new SettingsStore(tmpDir);
+    const initial = await store.load();
+    expect(initial.globalShortcutsEnabled).toBe(true);
+    expect(initial.screenshotDir).toBe('');
+
+    const saved = await store.save({
+      ...initial,
+      globalShortcutsEnabled: false,
+      screenshotDir: '  /tmp/my-shots  ',
+    });
+    expect(saved.globalShortcutsEnabled).toBe(false);
+    expect(saved.screenshotDir).toBe('/tmp/my-shots');
+
+    const reloaded = await store.load();
+    expect(reloaded.globalShortcutsEnabled).toBe(false);
+    expect(reloaded.screenshotDir).toBe('/tmp/my-shots');
+
+    // Command palette matching
+    const pinCmd = {
+      title: '区域截图并悬浮贴图',
+      subtitle: '框选截图后直接置顶悬浮贴在屏幕',
+      keywords: 'screenshot pin jietu xuanfu tietu 截图 贴图 悬浮',
+    };
+    expect(matchPaletteQuery(pinCmd, '截图 悬浮')).toBeGreaterThan(0);
+    expect(matchPaletteQuery(pinCmd, 'pin')).toBeGreaterThan(0);
+    expect(matchPaletteQuery(pinCmd, 'tietu')).toBeGreaterThan(0);
+    expect(matchPaletteQuery(pinCmd, '不存在的命令')).toBe(0);
   });
 });
